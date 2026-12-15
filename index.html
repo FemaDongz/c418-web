@@ -375,11 +375,13 @@
       width: 100%;
       height: 100%;
       display: block;
+      z-index: 1;
     }
     .loader-ui {
       position: absolute;
       left: 20px;
       bottom: 18px;
+      z-index: 2;
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -391,6 +393,7 @@
       line-height: 1;
       letter-spacing: 0.30em;
       color: #7a85a6;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
     }
     .loader-count {
       font-family: 'Bungee', 'Arial Black', sans-serif;
@@ -401,8 +404,12 @@
       color: #ffffff;
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
+      text-shadow: 0 6px 28px rgba(0, 0, 0, 0.92), 0 0 10px rgba(0, 0, 0, 0.85);
     }
-    .loader-pct { color: #ff5d1f; }
+    .loader-pct {
+      color: #ff5d1f;
+      text-shadow: 0 6px 28px rgba(0, 0, 0, 0.92);
+    }
     @media (min-width: 721px) and (min-height: 521px) {
       .loader-ui { left: 46px; bottom: 38px; gap: 11px; }
       .loader-label { font-size: 11px; }
@@ -422,7 +429,7 @@
   </script>
 </head>
 <body>
-  <!-- Loading Screen: full-black, big 000% → 100% bottom-left, abstract rounded-square animation in the void -->
+  <!-- Loading Screen: full-black, big 000% → 100% bottom-left, pixel-art SD cards flying left → right (big → small) rendered with three.js -->
   <div id="loader" aria-hidden="true">
     <canvas id="loader-canvas"></canvas>
     <div class="loader-ui" id="loader-ui">
@@ -431,12 +438,10 @@
     </div>
   </div>
   <script>
+    // --- Loading counter: 000% → 100%, milestone-driven + fade-out ---
     (function () {
       const loader = document.getElementById('loader');
-      const canvas = document.getElementById('loader-canvas');
-      const ctx = canvas.getContext('2d');
       const numEl = document.getElementById('loader-num');
-      const uiEl = document.getElementById('loader-ui');
 
       const MIN_MS = 1900;
       const t0 = performance.now();
@@ -447,184 +452,16 @@
       let finishAt = 0;
       let lastNow = t0;
       let lastNum = -1;
+      const finishHooks = [];
 
       window.__loaderSet = function (p) {
         if (typeof p === 'number' && p > goal && p <= 100) goal = p;
       };
       window.__loaderDone = function () { done = true; };
-
-      let W = 0, H = 0, DPR = 1;
-      let cells = [];
-      let floaters = [];
-      let zone = { x0: 0, y0: 0, x1: 0, y1: 0 };
-      let small = false;
-      let spacing = 25;
-      let zoneRange = 56;
-
-      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-      const smooth = (v) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
-      const hash = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
-
-      // Small pre-baked palettes (avoids building rgba strings per tile every frame)
-      const PAL_N = 24;
-      const palBlue = [], palIce = [], palOrange = [];
-      for (let i = 0; i < PAL_N; i++) {
-        const k = i / (PAL_N - 1);
-        palBlue.push('rgb(' + Math.round(20 + 46 * k) + ',' + Math.round(46 + 82 * k) + ',' + Math.round(138 + 100 * k) + ')');
-        palIce.push('rgb(' + Math.round(104 + 136 * k) + ',' + Math.round(162 + 82 * k) + ',255)');
-        palOrange.push('rgb(255,' + Math.round(93 + 82 * k) + ',' + Math.round(31 + 112 * k) + ')');
-      }
-
-      function rr(x, y, w, h, r) {
-        ctx.beginPath();
-        if (ctx.roundRect) {
-          ctx.roundRect(x, y, w, h, r);
-          return;
-        }
-        r = Math.min(r, w / 2, h / 2);
-        ctx.moveTo(x + r, y);
-        ctx.arcTo(x + w, y, x + w, y + h, r);
-        ctx.arcTo(x + w, y + h, x, y + h, r);
-        ctx.arcTo(x, y + h, x, y, r);
-        ctx.arcTo(x, y, x + w, y, r);
-        ctx.closePath();
-      }
-
-      function layout() {
-        W = window.innerWidth;
-        H = window.innerHeight;
-        small = W <= 720 || H <= 500;
-        DPR = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2);
-        canvas.width = Math.max(1, Math.round(W * DPR));
-        canvas.height = Math.max(1, Math.round(H * DPR));
-        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-        spacing = small ? 25 : 31;
-        zoneRange = small ? 58 : 104;
-        const r = uiEl.getBoundingClientRect();
-        const pad = small ? 22 : 52;
-        zone = {
-          x0: r.left - pad,
-          y0: r.top - pad * 0.55,
-          x1: r.right + pad,
-          y1: r.bottom + pad * 0.35
-        };
-        cells = [];
-        const cols = Math.ceil(W / spacing) + 1;
-        const rows = Math.ceil(H / spacing) + 1;
-        const offX = (W - (cols - 1) * spacing) / 2;
-        const offY = (H - (rows - 1) * spacing) / 2;
-        for (let j = 0; j < rows; j++) {
-          for (let i = 0; i < cols; i++) {
-            cells.push({
-              x: offX + i * spacing,
-              y: offY + j * spacing,
-              phase: hash(i - 5, j + 11) * Math.PI * 2,
-              orange: hash(i * 3 + 1, j * 5 + 2) > 0.9,
-              w: hash(i + 17, j + 29)
-            });
-          }
-        }
-        const n = small ? 13 : 24;
-        floaters = [];
-        for (let k = 0; k < n; k++) {
-          const h1 = hash(k * 7 + 1, 3.3), h2 = hash(k * 5 + 2, 9.1), h3 = hash(k * 3 + 4, 2.7), h4 = hash(k + 11, 5.5);
-          const kind = h2;
-          floaters.push({
-            x: h3 * W,
-            y: h4 * H,
-            vx: (h1 - 0.5) * 16,
-            vy: (h4 - 0.5) * 7,
-            size: (small ? 10 : 14) + h1 * (small ? 12 : 18),
-            phase: h3 * Math.PI * 2,
-            bob: 14 + h4 * 26,
-            bobSpeed: 0.3 + h1 * 0.45,
-            rot: (h2 - 0.5) * 1.6,
-            spin: (h3 - 0.5) * 0.55,
-            pulse: 0.7 + h4 * 1.1,
-            alpha: 0.5 + h1 * 0.38,
-            hollow: kind > 0.42 && kind < 0.62,
-            col: kind > 0.86 ? 'rgb(255,93,31)' : (kind > 0.64 ? 'rgb(196,220,255)' : 'rgb(64,120,255)')
-          });
-        }
-      }
-
-      function zoneFade(x, y) {
-        const dx = Math.max(zone.x0 - x, 0, x - zone.x1);
-        const dy = Math.max(zone.y0 - y, 0, y - zone.y1);
-        if (dx <= 0 && dy <= 0) return 0;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        return d >= zoneRange ? 1 : smooth(d / zoneRange);
-      }
-
-      function draw(now) {
-        const t = (now - t0) / 1000;
-        const prog = shown / 100;
-        const energy = 0.6 + 0.4 * prog;
-
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, W, H);
-
-        // 1) Rounded-square wave field: dim blue dots swell into bright tiles as abstract waves roll through
-        const ts = t * (0.8 + 0.4 * prog);
-        for (let c = 0; c < cells.length; c++) {
-          const p = cells[c];
-          const fade = zoneFade(p.x, p.y);
-          if (fade <= 0.002) continue;
-          const nx = p.x * 0.0125, ny = p.y * 0.0125;
-          const w1 = Math.sin(nx * 2.3 + ts * 0.85 + Math.sin(ny * 1.9 - ts * 0.4 + p.phase * 0.14) * 1.25);
-          const w2 = Math.cos(ny * 2.7 - ts * 0.7 + Math.sin(nx * 2.1 + ts * 0.33) * 1.15);
-          const w3 = Math.sin((nx - ny) * 1.6 + ts * 0.55 + p.phase);
-          let e = (w1 + w2 + w3 + 3) / 6;
-          e = e * e * e * energy;
-          const size = (2.1 + 9.8 * e) * (p.w > 0.92 ? 1.15 : 1);
-          const dx = (w2 * 3.2 + w3 * 2.0) * (0.35 + e);
-          const dy = (w1 * 2.6 - w3 * 2.2) * (0.35 + e);
-          let col;
-          if (p.orange && e > 0.32) {
-            col = palOrange[Math.min(PAL_N - 1, Math.round(clamp01((e - 0.32) / 0.45) * (PAL_N - 1)))];
-          } else if (e > 0.6) {
-            col = palIce[Math.min(PAL_N - 1, Math.round(clamp01((e - 0.6) / 0.34) * (PAL_N - 1)))];
-          } else {
-            col = palBlue[Math.min(PAL_N - 1, Math.round(clamp01(e / 0.65) * (PAL_N - 1)))];
-          }
-          ctx.globalAlpha = clamp01((0.16 + 0.84 * e) * fade);
-          ctx.fillStyle = col;
-          rr(p.x + dx - size / 2, p.y + dy - size / 2, size, size, size * 0.34);
-          ctx.fill();
-        }
-
-        // 2) Floating rounded-square tiles drifting through the empty space
-        const spanW = W + 140, spanH = H + 140;
-        for (let k = 0; k < floaters.length; k++) {
-          const f = floaters[k];
-          const px = (((f.x + f.vx * t) % spanW) + spanW) % spanW - 70;
-          const rawY = f.y + f.vy * t + Math.sin(t * f.bobSpeed + f.phase) * f.bob;
-          const py = ((rawY % spanH) + spanH) % spanH - 70;
-          const fade = zoneFade(px, py);
-          if (fade <= 0.003) continue;
-          const pulse = 0.8 + 0.2 * Math.sin(t * f.pulse + f.phase);
-          const s = f.size * pulse;
-          const a = f.alpha * fade * (0.7 + 0.3 * energy);
-          ctx.save();
-          ctx.translate(px, py);
-          ctx.rotate(f.rot + t * f.spin);
-          if (f.hollow) {
-            ctx.globalAlpha = a * 0.85;
-            ctx.strokeStyle = f.col;
-            ctx.lineWidth = 1.6;
-            rr(-s / 2, -s / 2, s, s, s * 0.3);
-            ctx.stroke();
-          } else {
-            ctx.globalAlpha = a;
-            ctx.fillStyle = f.col;
-            rr(-s / 2, -s / 2, s, s, s * 0.3);
-            ctx.fill();
-          }
-          ctx.restore();
-        }
-        ctx.globalAlpha = 1;
-      }
+      window.__loaderOnFinish = function (fn) {
+        if (typeof fn !== 'function') return;
+        if (finished) fn(); else finishHooks.push(fn);
+      };
 
       function tick(now) {
         if (finished) return;
@@ -648,14 +485,14 @@
           numEl.textContent = num < 10 ? '00' + num : num < 100 ? '0' + num : '100';
         }
 
-        draw(now);
-
         if (shown >= 100) {
           if (!finishAt) finishAt = now + 260;
           else if (now >= finishAt) {
             finished = true;
-            ctx.globalAlpha = 1;
             loader.classList.add('is-done');
+            for (let i = 0; i < finishHooks.length; i++) {
+              try { finishHooks[i](); } catch (e) {}
+            }
             setTimeout(function () { loader.style.display = 'none'; }, 700);
             return;
           }
@@ -663,14 +500,651 @@
         requestAnimationFrame(tick);
       }
 
-      window.addEventListener('resize', function () { if (!finished) layout(); });
-      if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(function () { if (!finished) layout(); }).catch(function () {});
-      }
-      layout();
       requestAnimationFrame(tick);
     })();
   </script>
+
+<script type="module">
+  import * as THREE from 'three';
+
+  // ===== Loading Screen 3D: pixel-art SD cards flying left → right (big → small) =====
+  (function initLoaderCards() {
+    const loaderEl = document.getElementById('loader');
+    const canvas = document.getElementById('loader-canvas');
+    if (!loaderEl || !canvas) return;
+
+    const markFinish = window.__loaderOnFinish || function (fn) { fn(); };
+    const IS_COARSE = window.matchMedia('(pointer: coarse)').matches;
+    const CAM_Z = 10;
+    const FOV = 38;
+    const TAN_HALF = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const CARD_W = 1.7;
+    const CARD_H = 1.2;
+
+    function viewportSmall(w, h) { return w <= 720 || h <= 500; }
+    let small = viewportSmall(window.innerWidth, window.innerHeight);
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas: canvas,
+        antialias: !IS_COARSE,
+        alpha: false,
+        powerPreference: 'high-performance'
+      });
+    } catch (err) {
+      canvas.style.display = 'none';
+      return;
+    }
+    renderer.setClearColor(0x000000, 1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80);
+    camera.position.set(0, 0, CAM_Z);
+    camera.lookAt(0, 0, 0);
+
+    // --- Compact studio environment so the card shells & gold edges catch soft highlights ---
+    function buildLoaderEnv(rend) {
+      const pmrem = new THREE.PMREMGenerator(rend);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x04060d);
+      const plane = new THREE.PlaneGeometry(1, 1);
+      const mats = [];
+      function panel(hex, intensity, px, py, pz, sx, sy) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(hex).multiplyScalar(intensity),
+          side: THREE.DoubleSide
+        });
+        const mesh = new THREE.Mesh(plane, mat);
+        mesh.position.set(px, py, pz);
+        mesh.scale.set(sx, sy, 1);
+        mesh.lookAt(0, 0, 0);
+        envScene.add(mesh);
+        mats.push(mat);
+      }
+      panel(0xcfe1ff, 4.2, -1.5, 6, 2.5, 9, 3.2);     // overhead softbox
+      panel(0x3f6bff, 5.5, -7, 0.5, 1.5, 5, 8);       // blue wall
+      panel(0xff6a2a, 5.0, 7, -0.5, 0, 4.5, 7.5);     // orange wall
+      panel(0xffffff, 2.8, 2, 1.5, 7, 5.5, 2.2);      // front strip
+      panel(0x8fb6ff, 1.8, -3, -6, 2, 6, 3);          // cool bounce
+      panel(0x2a3fa8, 1.4, 4, 5, -5, 5, 4);           // back rim
+      const rt = pmrem.fromScene(envScene, 0.03);
+      plane.dispose();
+      for (let i = 0; i < mats.length; i++) mats[i].dispose();
+      pmrem.dispose();
+      return rt.texture;
+    }
+    const envTex = buildLoaderEnv(renderer);
+    scene.environment = envTex;
+
+    // --- Lights ---
+    scene.add(new THREE.AmbientLight(0x9fb4ff, 0.65));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.3);
+    keyLight.position.set(3.5, 5.5, 8);
+    scene.add(keyLight);
+    const blueLight = new THREE.PointLight(0x3f6bff, 38, 34, 2);
+    blueLight.position.set(-7, 2.5, 5);
+    scene.add(blueLight);
+    const orangeLight = new THREE.PointLight(0xff6a2a, 30, 32, 2);
+    orangeLight.position.set(7, -1.5, 4.5);
+    scene.add(orangeLight);
+
+    // --- Pixel-art helpers (34×24 logical grid per card face) ---
+    const PX = 10;
+    const FONT = {
+      C: ['111', '100', '100', '100', '111'],
+      '4': ['101', '101', '111', '001', '001'],
+      '1': ['010', '110', '010', '010', '111'],
+      '8': ['111', '101', '111', '101', '111'],
+      S: ['111', '100', '111', '001', '111'],
+      D: ['110', '101', '101', '101', '110']
+    };
+    function drawPixelText(g, text, x, y, color) {
+      g.fillStyle = color;
+      let cx = x;
+      for (let i = 0; i < text.length; i++) {
+        const glyph = FONT[text[i]];
+        if (glyph) {
+          for (let r = 0; r < 5; r++) {
+            for (let c = 0; c < 3; c++) {
+              if (glyph[r][c] === '1') g.fillRect((cx + c) * PX, (y + r) * PX, PX, PX);
+            }
+          }
+        }
+        cx += 4;
+      }
+    }
+
+    // Pixel-art scene 1: sunset peaks
+    function sceneSunset(A, AB) {
+      const sky = ['#1a1138', '#251646', '#3a1c64', '#64237a', '#9c2f76', '#d6436a', '#f06a4a', '#ff9a4a'];
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 30; x++) A(x, y, sky[y]);
+      A(3, 0, '#b9a7ff'); A(12, 1, '#8f7fe0'); A(27, 0, '#d9c9ff'); A(8, 1, '#6f5fcf'); A(15, 0, '#6f5fcf');
+      AB(3, 3, 7, 1, '#572878'); AB(5, 2, 4, 1, '#6f2f83'); AB(1, 4, 4, 1, '#7c318a');
+      AB(24, 2, 5, 1, '#4d236e'); AB(25, 3, 4, 1, '#6b2d80');
+      for (let y = 1; y < 9; y++) for (let x = 16; x < 26; x++) {
+        const d = Math.hypot(x - 20.5, y - 5.2);
+        if (d <= 4.2 && d > 3.1) A(x, y, '#ff8d4c');
+        if (d <= 3.1) A(x, y, d <= 1.8 ? '#fff0b8' : '#ffd470');
+      }
+      A(8, 3, '#2a1448'); A(9, 2, '#2a1448'); A(10, 3, '#2a1448');
+      A(13, 4, '#2a1448'); A(14, 3, '#2a1448'); A(15, 4, '#2a1448');
+      const peaks = function (list, color, rim) {
+        for (let x = 0; x < 30; x++) {
+          let h = 0;
+          for (let i = 0; i < list.length; i++) {
+            const d = Math.abs(x - list[i][0]);
+            if (d <= list[i][2]) {
+              const hh = Math.round(list[i][1] * (1 - d / (list[i][2] + 0.001)));
+              if (hh > h) h = hh;
+            }
+          }
+          for (let y = 8 - h; y <= 8; y++) {
+            A(x, y, (y === 8 - h && rim && h >= 2) ? rim : color);
+          }
+        }
+      };
+      peaks([[5, 4, 5], [13, 3, 5], [22, 2, 4], [28, 3, 5]], '#5d2675', '#9a3a86');
+      peaks([[1, 4, 7], [9, 2, 4], [28, 4, 6]], '#2a164c', '#b83b78');
+      for (let y = 9; y < 12; y++) for (let x = 0; x < 30; x++) A(x, y, y === 9 ? '#1b1140' : '#150d31');
+      const refl = [['#ff8a4a', '#ffd470', '#ffb35a', '#fff0b8', '#ffb35a', '#ffd470', '#ff8a4a'],
+                    ['#ffd470', '#ff8a4a', '#ffd470', '#ff8a4a', '#ffd470'],
+                    ['#ff8a4a', '#ffb35a', '#ff8a4a']];
+      for (let i = 0; i < 7; i++) A(18 + i, 9, refl[0][i]);
+      for (let i = 0; i < 5; i++) A(19 + i, 10, refl[1][i]);
+      for (let i = 0; i < 3; i++) A(20 + i, 11, refl[2][i]);
+      AB(4, 10, 3, 1, '#3b1d5e'); AB(9, 11, 2, 1, '#3b1d5e'); AB(25, 10, 3, 1, '#3b1d5e');
+    }
+
+    // Pixel-art scene 2: block world (Minecraft-flavoured)
+    function sceneBlockWorld(A, AB) {
+      const sky = ['#3f9bf0', '#4aa5f4', '#56aff8', '#63b9fb', '#73c4fd', '#86cffd', '#9cdafd', '#b4e5fe'];
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 30; x++) A(x, y, sky[y]);
+      AB(25, 1, 3, 3, '#ffe066'); A(26, 2, '#fff4b8');
+      AB(2, 2, 6, 1, '#ffffff'); AB(3, 1, 4, 1, '#ffffff'); AB(4, 3, 4, 1, '#cfe9ff');
+      AB(14, 4, 5, 1, '#ffffff'); AB(15, 3, 3, 1, '#ffffff'); AB(16, 5, 3, 1, '#cfe9ff');
+      AB(0, 8, 30, 4, '#6cc3cc'); AB(0, 7, 12, 1, '#6cc3cc'); AB(4, 6, 5, 1, '#6cc3cc'); AB(5, 5, 2, 1, '#6cc3cc');
+      AB(19, 7, 11, 1, '#6cc3cc'); AB(23, 6, 4, 1, '#6cc3cc');
+      AB(0, 8, 30, 4, '#4fb054');
+      AB(0, 7, 7, 1, '#5fc063'); AB(1, 6, 4, 1, '#6ccb6e');
+      AB(17, 7, 13, 1, '#5fc063'); AB(21, 6, 6, 1, '#6ccb6e'); AB(23, 5, 2, 1, '#79d67a');
+      AB(0, 10, 30, 2, '#3f9948');
+      // blocky oak tree (left)
+      AB(6, 3, 1, 5, '#6b4428'); A(6, 4, '#57351f'); A(6, 5, '#57351f');
+      AB(5, 0, 3, 1, '#3aa84a'); AB(4, 1, 5, 1, '#2e8f40'); A(5, 1, '#54c35a'); A(7, 1, '#3aa84a');
+      AB(3, 2, 7, 1, '#2a7d39'); A(4, 2, '#3aa84a'); A(8, 2, '#2e8f40'); AB(4, 3, 5, 1, '#2e8f40'); A(4, 3, '#3aa84a');
+      // small oak (right)
+      AB(24, 5, 1, 3, '#6b4428'); A(24, 6, '#57351f');
+      AB(23, 2, 3, 1, '#3aa84a'); AB(22, 3, 5, 1, '#2e8f40'); A(23, 3, '#54c35a'); AB(21, 4, 7, 1, '#2a7d39'); A(25, 4, '#3aa84a');
+      // flowers & grass tufts
+      A(13, 9, '#2a7d39'); A(13, 8, '#ff5a5a'); A(14, 8, '#ff8a7a'); A(16, 9, '#2a7d39'); A(16, 8, '#ffe066');
+      A(19, 9, '#2a7d39'); A(19, 8, '#ffffff'); A(19, 10, '#2a7d39'); A(11, 10, '#8be28b'); A(12, 9, '#5fc063');
+      A(27, 9, '#2a7d39'); A(27, 8, '#ff9a5a'); A(28, 10, '#8be28b'); A(2, 9, '#5fc063'); A(1, 10, '#8be28b');
+    }
+
+    // Pixel-art scene 3: neon pixel heart
+    function sceneHeart(A, AB) {
+      for (let y = 0; y < 12; y++) for (let x = 0; x < 30; x++) {
+        A(x, y, ((x * 7 + y * 13) % 11 === 0) ? '#181338' : '#100c28');
+      }
+      const stars = [[1, 1, '#6d5bd0'], [5, 0, '#9f8cff'], [8, 2, '#4b3b9c'], [10, 9, '#6d5bd0'], [27, 1, '#ffd166'],
+        [28, 6, '#6d5bd0'], [1, 8, '#4b3b9c'], [26, 10, '#9f8cff'], [6, 6, '#ff7aa8'], [23, 0, '#4b3b9c'],
+        [3, 4, '#4b3b9c'], [14, 0, '#6d5bd0'], [16, 0, '#3b2e80'], [25, 4, '#ffd166'], [28, 11, '#4b3b9c'], [2, 11, '#3b2e80']];
+      for (let i = 0; i < stars.length; i++) A(stars[i][0], stars[i][1], stars[i][2]);
+      // sparkles (little plus signs)
+      A(1, 5, '#ffd166'); A(0, 5, '#ffd166'); A(2, 5, '#ffd166'); A(1, 4, '#ffd166'); A(1, 6, '#ffd166');
+      A(28, 8, '#7ee8ff'); A(27, 8, '#7ee8ff'); A(29, 8, '#7ee8ff'); A(28, 7, '#7ee8ff'); A(28, 9, '#7ee8ff');
+      const HEART = [
+        '..XXXXXXX.....XXXXXXX..',
+        '.XXXXXXXXX...XXXXXXXXX.',
+        'XXXXXXXXXXX.XXXXXXXXXXX',
+        'XXXXXXXXXXXXXXXXXXXXXXX',
+        'XXXXXXXXXXXXXXXXXXXXXXX',
+        'XXXXXXXXXXXXXXXXXXXXXXX',
+        '.XXXXXXXXXXXXXXXXXXXXX.',
+        '..XXXXXXXXXXXXXXXXXXX..',
+        '...XXXXXXXXXXXXXXXXX...',
+        '....XXXXXXXXXXXXXXX....',
+        '.....XXXXXXXXXXXXX.....',
+        '......XXXXXXXXXXX......'
+      ];
+      const x0 = 3;
+      // soft outline
+      for (let y = -1; y <= 12; y++) for (let x = -1; x <= 23; x++) {
+        const inside = (yy, xx) => yy >= 0 && yy < 12 && xx >= 0 && xx < 23 && HEART[yy][xx] === 'X';
+        if (!inside(y, x) && (inside(y - 1, x) || inside(y + 1, x) || inside(y, x - 1) || inside(y, x + 1))) {
+          A(x0 + x, y, '#4a113e');
+        }
+      }
+      const tones = ['#ff8fbd', '#ff8fbd', '#ff4d8d', '#ff4d8d', '#ff4d8d', '#ff2e6e', '#ff2e6e', '#ff2e6e', '#e02060', '#e02060', '#b3174f', '#b3174f'];
+      for (let y = 0; y < 12; y++) for (let x = 0; x < 23; x++) {
+        if (HEART[y][x] === 'X') A(x0 + x, y, tones[y]);
+      }
+      const hl = [[4, 1], [5, 1], [6, 1], [4, 2], [5, 2], [7, 1]];
+      for (let i = 0; i < hl.length; i++) A(x0 + hl[i][0], hl[i][1], '#ffe3ee');
+      A(x0 + 4, 1, '#ffffff');
+    }
+
+    // Pixel-art scene 4: retro cassette tape
+    function sceneCassette(A, AB) {
+      const bg = ['#14708f', '#167a9a', '#1884a5', '#1b8eb0', '#1e98bb', '#21a2c6', '#24acd0', '#27b6da', '#2abfe3', '#2dc8ea', '#30d0ef', '#33d7f3'];
+      for (let y = 0; y < 12; y++) for (let x = 0; x < 30; x++) A(x, y, bg[y]);
+      // background pixel confetti
+      A(1, 2, '#9ff3ff'); A(1, 3, '#9ff3ff'); A(0, 3, '#9ff3ff'); A(28, 1, '#9ff3ff'); A(29, 1, '#9ff3ff');
+      A(28, 7, '#ffcf5a'); A(29, 7, '#ffcf5a'); A(28, 8, '#ffcf5a'); A(1, 9, '#1a86a8'); A(0, 8, '#1a86a8');
+      // cassette shell (24×10 block with rounded pixel corners)
+      AB(4, 1, 22, 1, '#3a4290');
+      AB(3, 2, 24, 7, '#2b3272');
+      AB(3, 9, 24, 1, '#252b64');
+      AB(4, 10, 22, 1, '#1b2050');
+      AB(7, 2, 19, 3, '#ffe9b3'); AB(7, 2, 19, 1, '#fff4d6');
+      AB(7, 2, 3, 3, '#ff7a2f');
+      AB(12, 3, 7, 1, '#2b3272'); AB(12, 4, 5, 1, '#2b3272'); A(23, 3, '#ff7a2f'); A(24, 3, '#ff7a2f'); A(23, 4, '#ff7a2f');
+      // window
+      AB(9, 5, 14, 4, '#0c1024');
+      const ring = '#ffcf5a';
+      function reel(x, y) {
+        A(x + 1, y, ring); A(x + 2, y, ring);
+        A(x, y + 1, ring); A(x + 3, y + 1, ring);
+        A(x, y + 2, ring); A(x + 3, y + 2, ring);
+        A(x + 1, y + 3, ring); A(x + 2, y + 3, ring);
+        AB(x + 1, y + 1, 2, 2, '#3b2d7a'); A(x + 1, y + 1, '#ffe9b3');
+      }
+      reel(10, 5); reel(18, 5);
+      A(14, 7, '#3a4a9a'); A(15, 7, '#3a4a9a'); A(16, 7, '#3a4a9a'); A(17, 7, '#3a4a9a');
+      // tape head notch
+      AB(11, 9, 8, 1, '#121636'); AB(13, 10, 4, 1, '#121636');
+      // screws
+      A(4, 2, '#9aa6ff'); A(25, 2, '#9aa6ff'); A(4, 9, '#9aa6ff'); A(25, 9, '#9aa6ff');
+    }
+
+    // --- Canvas textures: front label (pixel art) + SD-card back ---
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    function finishTexture(c, mip) {
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+      tex.generateMipmaps = !!mip;
+      if (mip) tex.anisotropy = maxAniso;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function makeFrontTexture(design) {
+      const c = document.createElement('canvas');
+      c.width = 34 * PX; c.height = 24 * PX;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      const cell = function (x, y, col) {
+        if (x < 0 || y < 0 || x >= 34 || y >= 24) return;
+        g.fillStyle = col; g.fillRect(x * PX, y * PX, PX, PX);
+      };
+      const box = function (x, y, w, h, col) {
+        g.fillStyle = col; g.fillRect(x * PX, y * PX, w * PX, h * PX);
+      };
+      // sticker frame + cream inner
+      box(0, 0, 34, 24, design.accentCss);
+      box(1, 1, 32, 22, '#f3efe4');
+      // header: pixel brand + SD tag
+      drawPixelText(g, 'C418', 3, 2, '#141a2c');
+      box(23, 2, 9, 5, '#141a2c');
+      drawPixelText(g, 'SD', 24, 2, design.accentCss);
+      // art window (30×12 logical pixels)
+      box(1, 7, 32, 14, '#141a2c');
+      const ox = 2, oy = 8;
+      const A = function (x, y, col) { if (x >= 0 && x < 30 && y >= 0 && y < 12) cell(ox + x, oy + y, col); };
+      const AB = function (x, y, w, h, col) {
+        if (w <= 0 || h <= 0) return;
+        g.fillStyle = col;
+        g.fillRect((ox + x) * PX, (oy + y) * PX, w * PX, h * PX);
+      };
+      design.scene(A, AB);
+      // footer: micro barcode + capacity ticks
+      box(1, 22, 32, 1, '#d9d2c0');
+      const bars = [2, 4, 5, 8, 10, 13, 14, 17, 19, 22];
+      for (let i = 0; i < bars.length; i++) box(bars[i], 21, (i % 3 === 0) ? 2 : 1, 2, '#141a2c');
+      box(25, 21, 2, 2, design.accentCss);
+      box(28, 21, 2, 2, '#141a2c');
+      box(31, 21, 1, 2, design.accentCss);
+      return finishTexture(c, true);
+    }
+
+    function makeBackTexture(design) {
+      const c = document.createElement('canvas');
+      c.width = 34 * PX; c.height = 24 * PX;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      const cell = function (x, y, col) {
+        g.fillStyle = col; g.fillRect(x * PX, y * PX, PX, PX);
+      };
+      const box = function (x, y, w, h, col) {
+        g.fillStyle = col; g.fillRect(x * PX, y * PX, w * PX, h * PX);
+      };
+      box(0, 0, 34, 24, '#1a2033');
+      box(0, 0, 34, 1, '#242c44');
+      box(0, 22, 34, 2, '#131827');
+      // contact recess + 8 gold pads
+      box(1, 2, 6, 17, '#0b0f1a');
+      for (let i = 0; i < 8; i++) {
+        const y = 3 + i * 2;
+        box(2, y, 4, 1, '#d9a33c');
+        cell(2, y, '#ffe08a');
+        cell(5, y, '#b47f2a');
+      }
+      // accent brand plate
+      box(10, 3, 19, 8, design.accentCss);
+      box(10, 3, 19, 1, 'rgba(255,255,255,0.22)');
+      box(10, 10, 19, 1, 'rgba(0,0,0,0.22)');
+      drawPixelText(g, 'C418', 12, 5, '#141a2c');
+      // barcode-style lines
+      const lines = [[0, 2], [3, 1], [5, 2], [9, 1], [11, 1], [13, 2], [16, 1], [18, 1]];
+      for (let i = 0; i < lines.length; i++) box(11 + lines[i][0], 13, lines[i][1], 4, '#3b4666');
+      // inset info panel
+      box(10, 18, 19, 3, '#141a2b');
+      box(11, 19, 6, 1, '#3b4666');
+      box(18, 19, 4, 1, '#3b4666');
+      box(23, 19, 2, 2, design.accentCss);
+      // write-protect slider
+      box(29, 3, 4, 8, '#0b0f1a');
+      box(30, 4, 2, 2, design.accentCss);
+      box(30, 7, 2, 2, '#2a3350');
+      // registration dots
+      cell(30, 20, design.accentCss);
+      cell(3, 21, '#3b4666');
+      return finishTexture(c, true);
+    }
+
+    function makeGlowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,255,255,0.9)');
+      gr.addColorStop(0.34, 'rgba(255,255,255,0.42)');
+      gr.addColorStop(0.7, 'rgba(255,255,255,0.1)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      return finishTexture(c, false);
+    }
+
+    function makeDustTexture() {
+      const c = document.createElement('canvas');
+      c.width = 16; c.height = 16;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      if (g.roundRect) g.roundRect(3, 3, 10, 10, 3.5); else g.rect(3, 3, 10, 10);
+      g.fill();
+      return finishTexture(c, false);
+    }
+
+    const DESIGNS = [
+      { accent: 0xff7a2f, accentCss: '#ff7a2f', scene: sceneSunset },
+      { accent: 0x3fd46b, accentCss: '#3fd46b', scene: sceneBlockWorld },
+      { accent: 0xff4d8d, accentCss: '#ff4d8d', scene: sceneHeart },
+      { accent: 0x2fd0e0, accentCss: '#2fd0e0', scene: sceneCassette }
+    ];
+
+    // --- Card geometry: extruded rounded SD card with clipped corner ---
+    const CARD_DEPTH = 0.075;
+    const BEVEL = 0.02;
+    const HALF_T = CARD_DEPTH / 2 + BEVEL + 0.0035;
+    const cardShape = new THREE.Shape();
+    (function () {
+      const x0 = -CARD_W / 2, x1 = CARD_W / 2, y0 = -CARD_H / 2, y1 = CARD_H / 2;
+      const r = 0.11, cut = 0.22;
+      cardShape.moveTo(x0 + r, y0);
+      cardShape.lineTo(x1 - r, y0);
+      cardShape.quadraticCurveTo(x1, y0, x1, y0 + r);
+      cardShape.lineTo(x1, y1 - cut);
+      cardShape.lineTo(x1 - cut, y1);
+      cardShape.lineTo(x0 + r, y1);
+      cardShape.quadraticCurveTo(x0, y1, x0, y1 - r);
+      cardShape.lineTo(x0, y0 + r);
+      cardShape.quadraticCurveTo(x0, y0, x0 + r, y0);
+    })();
+    const cardGeo = new THREE.ExtrudeGeometry(cardShape, {
+      depth: CARD_DEPTH,
+      bevelEnabled: true,
+      bevelThickness: BEVEL,
+      bevelSize: BEVEL,
+      bevelSegments: 2,
+      curveSegments: 5,
+      steps: 1
+    });
+    cardGeo.translate(0, 0, -CARD_DEPTH / 2);
+
+    function roundedRectShape(x, y, w, h, r) {
+      const s = new THREE.Shape();
+      s.moveTo(x + r, y);
+      s.lineTo(x + w - r, y);
+      s.quadraticCurveTo(x + w, y, x + w, y + r);
+      s.lineTo(x + w, y + h - r);
+      s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      s.lineTo(x + r, y + h);
+      s.quadraticCurveTo(x, y + h, x, y + h - r);
+      s.lineTo(x, y + r);
+      s.quadraticCurveTo(x, y, x + r, y);
+      return s;
+    }
+    function makeLabelGeo(w, h, r) {
+      const geo = new THREE.ShapeGeometry(roundedRectShape(-w / 2, -h / 2, w, h, r), 6);
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        uv.setXY(i, (pos.getX(i) + w / 2) / w, (pos.getY(i) + h / 2) / h);
+      }
+      uv.needsUpdate = true;
+      return geo;
+    }
+    const labelGeo = makeLabelGeo(1.56, 1.1, 0.05);
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x1b2236,
+      roughness: 0.34,
+      metalness: 0.5,
+      envMapIntensity: 1.15
+    });
+
+    const glowTex = makeGlowTexture();
+    const designMats = [];
+    const haloMats = [];
+    for (let i = 0; i < DESIGNS.length; i++) {
+      const d = DESIGNS[i];
+      const frontTex = makeFrontTexture(d);
+      const backTex = makeBackTexture(d);
+      designMats.push({
+        edge: new THREE.MeshStandardMaterial({
+          color: d.accent, roughness: 0.26, metalness: 0.55, envMapIntensity: 1.35
+        }),
+        front: new THREE.MeshStandardMaterial({
+          map: frontTex, roughness: 0.42, metalness: 0.05, envMapIntensity: 0.5,
+          emissive: 0xffffff, emissiveMap: frontTex, emissiveIntensity: 0.24
+        }),
+        back: new THREE.MeshStandardMaterial({
+          map: backTex, roughness: 0.48, metalness: 0.16, envMapIntensity: 0.7,
+          emissive: 0xffffff, emissiveMap: backTex, emissiveIntensity: 0.12
+        })
+      });
+      haloMats.push(new THREE.SpriteMaterial({
+        map: glowTex, color: d.accent, transparent: true, opacity: 0.26,
+        blending: THREE.AdditiveBlending, depthWrite: false
+      }));
+    }
+
+    // --- Card flight definitions: 7 cards, staggered phases, looping left → right ---
+    const CARD_DEFS = [
+      { design: 0, period: 7.8, phase: 0.03, lane: 0.36, lift: 0.10, wave: 0.075, yawBase: -0.20, turns: 0, yawSpeed: 0.62, yawAmp: 0.52, rollBase: -0.15, rollAmp: 0.12, rollSpeed: 0.46, scale: 1.12, seed: 1.3 },
+      { design: 2, period: 6.6, phase: 0.17, lane: 0.04, lift: 0.12, wave: 0.060, yawBase: 0.18, turns: 1, yawSpeed: 0.50, yawAmp: 0.15, rollBase: 0.12, rollAmp: 0.18, rollSpeed: 0.40, scale: 0.94, seed: 2.4 },
+      { design: 1, period: 7.2, phase: 0.31, lane: 0.47, lift: 0.09, wave: 0.080, yawBase: 0.16, turns: 0, yawSpeed: 0.55, yawAmp: 0.56, rollBase: -0.10, rollAmp: 0.10, rollSpeed: 0.52, scale: 1.00, seed: 3.7 },
+      { design: 3, period: 8.1, phase: 0.45, lane: -0.02, lift: 0.13, wave: 0.070, yawBase: -0.14, turns: 0, yawSpeed: 0.68, yawAmp: 0.50, rollBase: 0.16, rollAmp: 0.11, rollSpeed: 0.44, scale: 1.04, seed: 4.2 },
+      { design: 0, period: 7.0, phase: 0.59, lane: 0.26, lift: 0.11, wave: 0.090, yawBase: 0.22, turns: 0, yawSpeed: 0.58, yawAmp: 0.54, rollBase: 0.08, rollAmp: 0.13, rollSpeed: 0.50, scale: 0.90, seed: 5.1 },
+      { design: 3, period: 8.4, phase: 0.73, lane: 0.53, lift: 0.08, wave: 0.060, yawBase: -0.16, turns: -1, yawSpeed: 0.46, yawAmp: 0.15, rollBase: -0.12, rollAmp: 0.16, rollSpeed: 0.38, scale: 0.98, seed: 6.6 },
+      { design: 1, period: 6.9, phase: 0.87, lane: 0.10, lift: 0.12, wave: 0.085, yawBase: 0.12, turns: 0, yawSpeed: 0.64, yawAmp: 0.50, rollBase: -0.18, rollAmp: 0.11, rollSpeed: 0.48, scale: 1.08, seed: 7.4 }
+    ];
+
+    const cards = [];
+    for (let i = 0; i < CARD_DEFS.length; i++) {
+      const def = CARD_DEFS[i];
+      const mats = designMats[def.design];
+      const root = new THREE.Group();
+      const body = new THREE.Mesh(cardGeo, [bodyMat, mats.edge]);
+      root.add(body);
+      const front = new THREE.Mesh(labelGeo, mats.front);
+      front.position.z = HALF_T;
+      root.add(front);
+      const back = new THREE.Mesh(labelGeo, mats.back);
+      back.position.z = -HALF_T;
+      back.rotation.y = Math.PI;
+      root.add(back);
+      scene.add(root);
+      const halo = new THREE.Sprite(haloMats[def.design]);
+      scene.add(halo);
+      cards.push({ def: def, root: root, halo: halo });
+    }
+
+    // --- Floating pixel dust in the void ---
+    function hash1(n) {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    }
+    const DUST_N = small ? 42 : 78;
+    const dustDesc = [];
+    const dustPos = new Float32Array(DUST_N * 3);
+    const dustCol = new Float32Array(DUST_N * 3);
+    for (let i = 0; i < DUST_N; i++) {
+      const h1 = hash1(i * 1.713 + 0.31), h2 = hash1(i * 2.317 + 1.7);
+      const h3 = hash1(i * 3.119 + 4.2), h4 = hash1(i * 4.733 + 9.1);
+      dustDesc.push({ sx: (h2 * 2 - 1) * 1.08, sy: (h3 * 2 - 1) * 1.05, d: 7.3 + h1 * 9.6 });
+      let cr, cg, cb;
+      if (h4 > 0.88) { cr = 1.0; cg = 0.46; cb = 0.2; }
+      else if (h4 > 0.56) { cr = 0.72; cg = 0.85; cb = 1.0; }
+      else { cr = 0.34; cg = 0.52; cb = 1.0; }
+      const br = 0.38 + 0.42 * h1;
+      dustCol[i * 3] = cr * br; dustCol[i * 3 + 1] = cg * br; dustCol[i * 3 + 2] = cb * br;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    dustGeo.setAttribute('color', new THREE.BufferAttribute(dustCol, 3));
+    const dustTex = makeDustTexture();
+    const dustMat = new THREE.PointsMaterial({
+      map: dustTex, size: 0.036, sizeAttenuation: true, transparent: true, opacity: 0.5,
+      vertexColors: true, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    const dustGroup = new THREE.Points(dustGeo, dustMat);
+    dustGroup.frustumCulled = false;
+    scene.add(dustGroup);
+
+    let vw = 0, vh = 0, aspect = 1;
+    function updateDust() {
+      for (let i = 0; i < DUST_N; i++) {
+        const p = dustDesc[i];
+        const fitH = p.d * TAN_HALF;
+        dustPos[i * 3] = p.sx * fitH * aspect;
+        dustPos[i * 3 + 1] = p.sy * fitH;
+        dustPos[i * 3 + 2] = CAM_Z - p.d;
+      }
+      dustGeo.attributes.position.needsUpdate = true;
+    }
+    function layout() {
+      vw = window.innerWidth; vh = window.innerHeight;
+      small = viewportSmall(vw, vh);
+      const dpr = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 1.75);
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(vw, vh, false);
+      aspect = Math.max(0.3, vw / Math.max(1, vh));
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      updateDust();
+    }
+    window.addEventListener('resize', layout);
+    layout();
+
+    // --- Animation loop ---
+    let raf = 0;
+    let stopped = false;
+    const t0 = performance.now();
+    function ease(u) { return u * u * (3 - 2 * u); }
+
+    function frame(now) {
+      if (stopped) return;
+      raf = requestAnimationFrame(frame);
+      const t = (now - t0) / 1000;
+      for (let i = 0; i < cards.length; i++) {
+        const c = cards[i];
+        const def = c.def;
+        const u = ((t / def.period) + def.phase) % 1;
+        const d = 6.5 + 11.2 * u;                 // distance from camera: near (big) → far (small)
+        const fitH = d * TAN_HALF;
+        const fitW = fitH * aspect;
+        const scale = def.scale * (small ? 0.94 : 1.14);
+        // entry/exit are computed from card size so loops wrap cleanly off-screen
+        const halfSx = (1.1 * scale) / fitW;
+        const xs = (-1.03 - halfSx) + (2.06 + 2 * halfSx) * u;
+        const sy = def.lane + def.lift * (1 - u) + Math.sin(u * Math.PI * 2 + def.seed) * def.wave * (0.5 + 0.5 * u) - 0.03 * u;
+        c.root.position.set(xs * fitW, sy * fitH, CAM_Z - d);
+        c.root.scale.setScalar(scale);
+
+        let rx, ry, rz;
+        if (def.turns) {
+          ry = def.yawBase + def.turns * Math.PI * 2 * ease(u) + 0.16 * Math.sin(t * 0.55 + def.seed);
+          rx = 0.20 * Math.sin(t * 0.5 + def.seed * 1.7) + 0.10 * Math.cos(u * Math.PI * 2 + def.seed);
+          rz = def.rollBase + def.rollAmp * Math.sin(u * Math.PI * 2 + def.seed * 0.7) + 0.08 * Math.sin(t * 0.4 + def.seed);
+        } else {
+          ry = def.yawBase + def.yawAmp * Math.sin(t * def.yawSpeed + def.seed) + 0.20 * Math.sin(u * Math.PI + def.seed * 0.3);
+          rx = 0.18 * Math.sin(t * 0.62 + def.seed * 1.7) + 0.08 * Math.sin(u * Math.PI * 2 + def.seed);
+          rz = def.rollBase + def.rollAmp * Math.sin(t * def.rollSpeed + def.seed * 2.1) + 0.08 * (0.5 - u);
+        }
+        c.root.rotation.set(rx, ry, rz);
+
+        c.halo.position.set(c.root.position.x, c.root.position.y, c.root.position.z - 0.55);
+        const hs = scale * (1.0 + 0.25 * (1 - u));
+        c.halo.scale.set(3.0 * hs, 2.3 * hs, 1);
+        c.halo.material.opacity = 0.22 - 0.05 * u;
+      }
+      dustGroup.position.x = Math.sin(t * 0.17) * 0.22;
+      dustGroup.position.y = Math.cos(t * 0.14) * 0.16;
+      dustMat.opacity = 0.44 + 0.10 * Math.sin(t * 0.8);
+      renderer.render(scene, camera);
+    }
+
+    function disposeAll() {
+      stopped = true;
+      window.removeEventListener('resize', layout);
+      try {
+        scene.traverse(function (o) {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material) {
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (let i = 0; i < mats.length; i++) {
+              const m = mats[i];
+              if (m.map) m.map.dispose();
+              if (m.emissiveMap && m.emissiveMap !== m.map) m.emissiveMap.dispose();
+              m.dispose();
+            }
+          }
+        });
+        if (envTex) envTex.dispose();
+        renderer.dispose();
+        if (renderer.forceContextLoss) renderer.forceContextLoss();
+      } catch (e) {}
+    }
+
+    // Stop animating as soon as the loader starts fading; free the GL context after the fade
+    markFinish(function () {
+      stopped = true;
+      if (raf) cancelAnimationFrame(raf);
+      setTimeout(disposeAll, 850);
+    });
+
+    raf = requestAnimationFrame(frame);
+  })();
+</script>
+
+
 
   <canvas id="webgl-canvas"></canvas>
 
