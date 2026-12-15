@@ -356,6 +356,62 @@
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3.5 10.5V7A3.5 3.5 0 0 1 7 3.5h3.5M21.5 3.5H25A3.5 3.5 0 0 1 28.5 7v3.5M28.5 21.5V25a3.5 3.5 0 0 1-3.5 3.5h-3.5M10.5 28.5H7A3.5 3.5 0 0 1 3.5 25v-3.5' fill='none' stroke='%23cfe0ff' stroke-width='2' stroke-linecap='round' opacity='.9'/%3E%3Crect x='9' y='9' width='14' height='14' rx='4.5' fill='%23f4f6fb' stroke='%23070b16' stroke-width='2.5'/%3E%3Crect x='13' y='13' width='6' height='6' rx='1.8' fill='%233cf281'/%3E%3C/svg%3E");
     }
     #pixel-cursor.drag .pc-core { rotate: -14deg; }
+
+    /* --- Loading Screen --- */
+    #loader {
+      position: fixed;
+      inset: 0;
+      z-index: 9000;
+      background: #000000;
+      overflow: hidden;
+      opacity: 1;
+      transition: opacity 0.55s cubic-bezier(0.4, 0, 0.2, 1);
+      touch-action: none;
+    }
+    #loader.is-done { opacity: 0; pointer-events: none; }
+    #loader-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .loader-ui {
+      position: absolute;
+      left: 20px;
+      bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      pointer-events: none;
+    }
+    .loader-label {
+      font-family: 'Bungee', 'Arial Black', sans-serif;
+      font-size: 9px;
+      line-height: 1;
+      letter-spacing: 0.30em;
+      color: #7a85a6;
+    }
+    .loader-count {
+      font-family: 'Bungee', 'Arial Black', sans-serif;
+      font-weight: 400;
+      font-size: clamp(70px, 24vw, 132px);
+      line-height: 0.88;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .loader-pct { color: #ff5d1f; }
+    @media (min-width: 721px) and (min-height: 521px) {
+      .loader-ui { left: 46px; bottom: 38px; gap: 11px; }
+      .loader-label { font-size: 11px; }
+      .loader-count { font-size: clamp(104px, 12vw, 200px); }
+    }
+    @media (max-height: 500px) {
+      .loader-ui { left: 22px; bottom: 14px; gap: 5px; }
+      .loader-count { font-size: clamp(58px, 19vh, 104px); }
+    }
   </style>
   <script type="importmap">
     {
@@ -366,6 +422,256 @@
   </script>
 </head>
 <body>
+  <!-- Loading Screen: full-black, big 000% → 100% bottom-left, abstract rounded-square animation in the void -->
+  <div id="loader" aria-hidden="true">
+    <canvas id="loader-canvas"></canvas>
+    <div class="loader-ui" id="loader-ui">
+      <div class="loader-label">LOADING</div>
+      <div class="loader-count"><span id="loader-num">000</span><span class="loader-pct">%</span></div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const loader = document.getElementById('loader');
+      const canvas = document.getElementById('loader-canvas');
+      const ctx = canvas.getContext('2d');
+      const numEl = document.getElementById('loader-num');
+      const uiEl = document.getElementById('loader-ui');
+
+      const MIN_MS = 1900;
+      const t0 = performance.now();
+      let goal = 0;
+      let shown = 0;
+      let done = false;
+      let finished = false;
+      let finishAt = 0;
+      let lastNow = t0;
+      let lastNum = -1;
+
+      window.__loaderSet = function (p) {
+        if (typeof p === 'number' && p > goal && p <= 100) goal = p;
+      };
+      window.__loaderDone = function () { done = true; };
+
+      let W = 0, H = 0, DPR = 1;
+      let cells = [];
+      let floaters = [];
+      let zone = { x0: 0, y0: 0, x1: 0, y1: 0 };
+      let small = false;
+      let spacing = 25;
+      let zoneRange = 56;
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const smooth = (v) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
+      const hash = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+      // Small pre-baked palettes (avoids building rgba strings per tile every frame)
+      const PAL_N = 24;
+      const palBlue = [], palIce = [], palOrange = [];
+      for (let i = 0; i < PAL_N; i++) {
+        const k = i / (PAL_N - 1);
+        palBlue.push('rgb(' + Math.round(20 + 46 * k) + ',' + Math.round(46 + 82 * k) + ',' + Math.round(138 + 100 * k) + ')');
+        palIce.push('rgb(' + Math.round(104 + 136 * k) + ',' + Math.round(162 + 82 * k) + ',255)');
+        palOrange.push('rgb(255,' + Math.round(93 + 82 * k) + ',' + Math.round(31 + 112 * k) + ')');
+      }
+
+      function rr(x, y, w, h, r) {
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, y, w, h, r);
+          return;
+        }
+        r = Math.min(r, w / 2, h / 2);
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function layout() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        small = W <= 720 || H <= 500;
+        DPR = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2);
+        canvas.width = Math.max(1, Math.round(W * DPR));
+        canvas.height = Math.max(1, Math.round(H * DPR));
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        spacing = small ? 25 : 31;
+        zoneRange = small ? 58 : 104;
+        const r = uiEl.getBoundingClientRect();
+        const pad = small ? 22 : 52;
+        zone = {
+          x0: r.left - pad,
+          y0: r.top - pad * 0.55,
+          x1: r.right + pad,
+          y1: r.bottom + pad * 0.35
+        };
+        cells = [];
+        const cols = Math.ceil(W / spacing) + 1;
+        const rows = Math.ceil(H / spacing) + 1;
+        const offX = (W - (cols - 1) * spacing) / 2;
+        const offY = (H - (rows - 1) * spacing) / 2;
+        for (let j = 0; j < rows; j++) {
+          for (let i = 0; i < cols; i++) {
+            cells.push({
+              x: offX + i * spacing,
+              y: offY + j * spacing,
+              phase: hash(i - 5, j + 11) * Math.PI * 2,
+              orange: hash(i * 3 + 1, j * 5 + 2) > 0.9,
+              w: hash(i + 17, j + 29)
+            });
+          }
+        }
+        const n = small ? 13 : 24;
+        floaters = [];
+        for (let k = 0; k < n; k++) {
+          const h1 = hash(k * 7 + 1, 3.3), h2 = hash(k * 5 + 2, 9.1), h3 = hash(k * 3 + 4, 2.7), h4 = hash(k + 11, 5.5);
+          const kind = h2;
+          floaters.push({
+            x: h3 * W,
+            y: h4 * H,
+            vx: (h1 - 0.5) * 16,
+            vy: (h4 - 0.5) * 7,
+            size: (small ? 10 : 14) + h1 * (small ? 12 : 18),
+            phase: h3 * Math.PI * 2,
+            bob: 14 + h4 * 26,
+            bobSpeed: 0.3 + h1 * 0.45,
+            rot: (h2 - 0.5) * 1.6,
+            spin: (h3 - 0.5) * 0.55,
+            pulse: 0.7 + h4 * 1.1,
+            alpha: 0.5 + h1 * 0.38,
+            hollow: kind > 0.42 && kind < 0.62,
+            col: kind > 0.86 ? 'rgb(255,93,31)' : (kind > 0.64 ? 'rgb(196,220,255)' : 'rgb(64,120,255)')
+          });
+        }
+      }
+
+      function zoneFade(x, y) {
+        const dx = Math.max(zone.x0 - x, 0, x - zone.x1);
+        const dy = Math.max(zone.y0 - y, 0, y - zone.y1);
+        if (dx <= 0 && dy <= 0) return 0;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        return d >= zoneRange ? 1 : smooth(d / zoneRange);
+      }
+
+      function draw(now) {
+        const t = (now - t0) / 1000;
+        const prog = shown / 100;
+        const energy = 0.6 + 0.4 * prog;
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, W, H);
+
+        // 1) Rounded-square wave field: dim blue dots swell into bright tiles as abstract waves roll through
+        const ts = t * (0.8 + 0.4 * prog);
+        for (let c = 0; c < cells.length; c++) {
+          const p = cells[c];
+          const fade = zoneFade(p.x, p.y);
+          if (fade <= 0.002) continue;
+          const nx = p.x * 0.0125, ny = p.y * 0.0125;
+          const w1 = Math.sin(nx * 2.3 + ts * 0.85 + Math.sin(ny * 1.9 - ts * 0.4 + p.phase * 0.14) * 1.25);
+          const w2 = Math.cos(ny * 2.7 - ts * 0.7 + Math.sin(nx * 2.1 + ts * 0.33) * 1.15);
+          const w3 = Math.sin((nx - ny) * 1.6 + ts * 0.55 + p.phase);
+          let e = (w1 + w2 + w3 + 3) / 6;
+          e = e * e * e * energy;
+          const size = (2.1 + 9.8 * e) * (p.w > 0.92 ? 1.15 : 1);
+          const dx = (w2 * 3.2 + w3 * 2.0) * (0.35 + e);
+          const dy = (w1 * 2.6 - w3 * 2.2) * (0.35 + e);
+          let col;
+          if (p.orange && e > 0.32) {
+            col = palOrange[Math.min(PAL_N - 1, Math.round(clamp01((e - 0.32) / 0.45) * (PAL_N - 1)))];
+          } else if (e > 0.6) {
+            col = palIce[Math.min(PAL_N - 1, Math.round(clamp01((e - 0.6) / 0.34) * (PAL_N - 1)))];
+          } else {
+            col = palBlue[Math.min(PAL_N - 1, Math.round(clamp01(e / 0.65) * (PAL_N - 1)))];
+          }
+          ctx.globalAlpha = clamp01((0.16 + 0.84 * e) * fade);
+          ctx.fillStyle = col;
+          rr(p.x + dx - size / 2, p.y + dy - size / 2, size, size, size * 0.34);
+          ctx.fill();
+        }
+
+        // 2) Floating rounded-square tiles drifting through the empty space
+        const spanW = W + 140, spanH = H + 140;
+        for (let k = 0; k < floaters.length; k++) {
+          const f = floaters[k];
+          const px = (((f.x + f.vx * t) % spanW) + spanW) % spanW - 70;
+          const rawY = f.y + f.vy * t + Math.sin(t * f.bobSpeed + f.phase) * f.bob;
+          const py = ((rawY % spanH) + spanH) % spanH - 70;
+          const fade = zoneFade(px, py);
+          if (fade <= 0.003) continue;
+          const pulse = 0.8 + 0.2 * Math.sin(t * f.pulse + f.phase);
+          const s = f.size * pulse;
+          const a = f.alpha * fade * (0.7 + 0.3 * energy);
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(f.rot + t * f.spin);
+          if (f.hollow) {
+            ctx.globalAlpha = a * 0.85;
+            ctx.strokeStyle = f.col;
+            ctx.lineWidth = 1.6;
+            rr(-s / 2, -s / 2, s, s, s * 0.3);
+            ctx.stroke();
+          } else {
+            ctx.globalAlpha = a;
+            ctx.fillStyle = f.col;
+            rr(-s / 2, -s / 2, s, s, s * 0.3);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function tick(now) {
+        if (finished) return;
+        const dt = Math.min(Math.max((now - lastNow) / 1000, 0), 0.05);
+        lastNow = now;
+        const elapsed = now - t0;
+
+        // Auto crawl toward ~88% over ~2.2s; module milestones can push it further
+        const auto = 88 * (1 - Math.pow(1 - Math.min(1, elapsed / 2200), 2));
+        let target = Math.max(goal, auto);
+        const canFinish = done && elapsed >= MIN_MS;
+        if (canFinish) target = 100;
+
+        const k = 1 - Math.exp(-dt * (canFinish ? 6.5 : 4.2));
+        shown += (target - shown) * k;
+        if (canFinish && shown > 99.25) shown = 100;
+
+        const num = Math.min(100, Math.floor(shown + 0.0001));
+        if (num !== lastNum) {
+          lastNum = num;
+          numEl.textContent = num < 10 ? '00' + num : num < 100 ? '0' + num : '100';
+        }
+
+        draw(now);
+
+        if (shown >= 100) {
+          if (!finishAt) finishAt = now + 260;
+          else if (now >= finishAt) {
+            finished = true;
+            ctx.globalAlpha = 1;
+            loader.classList.add('is-done');
+            setTimeout(function () { loader.style.display = 'none'; }, 700);
+            return;
+          }
+        }
+        requestAnimationFrame(tick);
+      }
+
+      window.addEventListener('resize', function () { if (!finished) layout(); });
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(function () { if (!finished) layout(); }).catch(function () {});
+      }
+      layout();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+
   <canvas id="webgl-canvas"></canvas>
 
   <section class="category-view" id="category-view" aria-hidden="true">
@@ -472,6 +778,19 @@
 
     // Touch devices (phones / tablets) get a lighter render tier so the scene holds 60fps
     const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
+
+    // Loading screen hooks: report build milestones and let the loader repaint between heavy chunks
+    function loaderSet(p) { if (window.__loaderSet) window.__loaderSet(p); }
+    function nextPaint() {
+      return new Promise((resolve) => {
+        let settled = false;
+        const fin = () => { if (!settled) { settled = true; resolve(); } };
+        requestAnimationFrame(() => setTimeout(fin, 0));
+        setTimeout(fin, 90);
+      });
+    }
+    loaderSet(10);
+    await nextPaint();
 
     // --- Sound Engine (Web Audio API) ---
     let soundMuted = true;
@@ -594,6 +913,8 @@
 
     drawThumbnail0();
     drawThumbnail1();
+    loaderSet(16);
+    await nextPaint();
 
     // --- Renderer & Main Scene Setup ---
     const canvas = document.getElementById('webgl-canvas');
@@ -650,6 +971,8 @@
       return rt.texture;
     }
     scene.environment = buildStudioEnv();
+    loaderSet(26);
+    await nextPaint();
 
     // --- Custom GLSL Background Shader: Wavy Orange→Blue Gradient + Tight Rounded-Square Tile Grid ---
     const bgUniforms = {
@@ -1848,6 +2171,8 @@
       4: createSlotScreenTex(4),
       5: createSlotScreenTex(5)
     };
+    loaderSet(46);
+    await nextPaint();
 
     // --- Build Main 3D Handheld Console Group ---
     const consoleRoot = new THREE.Group();
@@ -3390,6 +3715,8 @@
       });
       cardsFan.appendChild(el);
     });
+    loaderSet(74);
+    await nextPaint();
 
     // --- Slot Switching Logic ---
     let activeSlot = 2;
@@ -3670,6 +3997,8 @@
     }
     window.addEventListener('resize', onResize);
     onResize();
+    loaderSet(90);
+    await nextPaint();
 
     // --- Main Animation Loop ---
     const clock = new THREE.Clock();
@@ -3762,6 +4091,8 @@
     }
 
     animate();
+    // Reveal the page once the first frames are actually on screen
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (window.__loaderDone) window.__loaderDone(); }));
   </script>
 </body>
 </html>
