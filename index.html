@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>C418 — Fema Andara Haqi · A Design Web</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -18,7 +18,12 @@
       font-family: 'Bungee', 'Arial Black', -apple-system, BlinkMacSystemFont, sans-serif;
       font-synthesis: none;
       user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
       -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+      touch-action: none;
     }
     #webgl-canvas {
       position: fixed;
@@ -27,6 +32,7 @@
       height: 100%;
       display: block;
       cursor: grab;
+      touch-action: none;
     }
     #webgl-canvas:active { cursor: grabbing; }
 
@@ -322,11 +328,14 @@
 
     @media (max-width: 720px) {
       .topbar { top: 16px; left: 18px; right: 18px; }
-      .brand-sub { font-size: 10.5px; }
-      .dock { right: 14px; gap: 7px; }
-      .slot { width: 38px; height: 58px; }
-      .cat-header { top: 76px; left: 18px; right: 64px; }
-      .game-card { width: 110px; margin-left: -34px; }
+      .brand-sub { font-size: 9px; }
+      .dock { right: 10px; gap: 7px; }
+      .slot { width: 36px; height: 56px; }
+      .cat-header { top: 72px; left: 18px; right: 58px; }
+      .cat-title { font-size: 48px; }
+      .cat-ribbon { top: 54%; height: 46px; font-size: 16px; gap: 14px; }
+      .cards-fan { padding-right: 0; bottom: -8px; }
+      .game-card { width: 90px; margin-left: -25px; }
     }
 
     /* Custom rounded-square reticle cursor: red dot normally, green dot when pointing at a clickable button */
@@ -461,6 +470,9 @@
       new Promise((resolve) => setTimeout(resolve, 1500))
     ]).catch(() => {});
 
+    // Touch devices (phones / tablets) get a lighter render tier so the scene holds 60fps
+    const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
+
     // --- Sound Engine (Web Audio API) ---
     let soundMuted = true;
     let audioCtx = null;
@@ -587,15 +599,19 @@
     const canvas = document.getElementById('webgl-canvas');
     const renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !IS_TOUCH,
       powerPreference: 'high-performance'
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const PIXEL_RATIO_CAP = IS_TOUCH ? 1.5 : 2;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO_CAP));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = IS_TOUCH ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    // Touch tier: shadow maps are refreshed on demand (while the console moves) instead of every frame
+    renderer.shadowMap.autoUpdate = !IS_TOUCH;
+    renderer.shadowMap.needsUpdate = true;
 
     const scene = new THREE.Scene();
 
@@ -769,7 +785,7 @@
     const keyLight = new THREE.DirectionalLight(0xfff6eb, 2.35);
     keyLight.position.set(3.4, 5.4, 6.4);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 18;
     keyLight.shadow.bias = -0.0005;
@@ -787,7 +803,7 @@
     const backKey = new THREE.DirectionalLight(0xffe8d4, 2.0);
     backKey.position.set(-2.4, 2.3, -6.6);
     backKey.castShadow = true;
-    backKey.shadow.mapSize.set(1024, 1024);
+    backKey.shadow.mapSize.set(IS_TOUCH ? 512 : 1024, IS_TOUCH ? 512 : 1024);
     backKey.shadow.camera.near = 1;
     backKey.shadow.camera.far = 18;
     backKey.shadow.bias = -0.0007;
@@ -1039,13 +1055,15 @@
     const grimeOrangeTex = createGrimeTexture(41);
 
     // --- Inner Screen Live 3D RenderTarget (Slot 2: Minecraft-style voxel house diorama) ---
-    const screenRT = new THREE.WebGLRenderTarget(1024, 832, {
+    const MC_RT_W = IS_TOUCH ? 512 : 1024;
+    const MC_RT_H = IS_TOUCH ? 416 : 832;
+    const screenRT = new THREE.WebGLRenderTarget(MC_RT_W, MC_RT_H, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat
     });
     const innerScene = new THREE.Scene();
-    const innerCamera = new THREE.PerspectiveCamera(40, 1024 / 832, 0.1, 80);
+    const innerCamera = new THREE.PerspectiveCamera(40, MC_RT_W / MC_RT_H, 0.1, 80);
     const INNER_CAM = { x: 8.6, y: 6.3, z: 10.6, tx: -0.15, ty: 1.5, tz: 0.15 };
     innerCamera.position.set(INNER_CAM.x, INNER_CAM.y, INNER_CAM.z);
     innerCamera.lookAt(INNER_CAM.tx, INNER_CAM.ty, INNER_CAM.tz);
@@ -1390,7 +1408,7 @@
     const mcSunLight = new THREE.DirectionalLight(0xfff2d0, 2.35);
     mcSunLight.position.set(9, 15, 11);
     mcSunLight.castShadow = true;
-    mcSunLight.shadow.mapSize.set(1024, 1024);
+    mcSunLight.shadow.mapSize.set(IS_TOUCH ? 512 : 1024, IS_TOUCH ? 512 : 1024);
     mcSunLight.shadow.camera.left = -8;
     mcSunLight.shadow.camera.right = 8;
     mcSunLight.shadow.camera.top = 8;
@@ -1838,7 +1856,10 @@
     // Base Hero Pose matching reference screenshot orientation
     const HERO_ROT = { x: -0.075, y: 0.34, z: 0.165 };
     consoleRoot.rotation.set(HERO_ROT.x, HERO_ROT.y, HERO_ROT.z);
-    consoleRoot.position.set(-0.04, -0.44, 0.72);
+    const HERO_POS = { x: -0.04, y: -0.44, z: 0.72 };
+    // Live camera / console framing (desktop keeps the original hero pose; touch is reframed in onResize)
+    const view = { camZ: 10.6, posX: HERO_POS.x, posY: HERO_POS.y };
+    consoleRoot.position.set(HERO_POS.x, HERO_POS.y, HERO_POS.z);
 
     // 1. Blue Rear & Side Chassis
     const blueShape = createRoundedRectShape(3.16, 4.30, 0.39);
@@ -3429,6 +3450,7 @@
     const pointer = new THREE.Vector2();
     let isDragging = false;
     let dragMoved = false;
+    let activePointerId = null;
     let lastX = 0;
     let lastY = 0;
     let targetRotX = HERO_ROT.x;
@@ -3454,11 +3476,19 @@
     }
 
     canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      activePointerId = e.pointerId;
       isDragging = true;
       dragMoved = false;
       lastX = e.clientX;
       lastY = e.clientY;
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     });
+
+    // Stop mobile browsers from turning a touch drag on the canvas into scroll / pull-to-refresh
+    canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // Hover feedback: pointer cursor + glow boost over interactive keys
     let hoveredBtn = null;
@@ -3494,36 +3524,47 @@
     }
 
     window.addEventListener('pointermove', (e) => {
+      const isTouch = e.pointerType === 'touch';
+      // Ignore extra fingers while a touch drag is already in progress
+      if (isTouch && activePointerId !== null && e.pointerId !== activePointerId) return;
+
       const nx = (e.clientX / window.innerWidth) * 2 - 1;
       const ny = -(e.clientY / window.innerHeight) * 2 + 1;
-      hoverOffsetX = ny * 0.055;
-      hoverOffsetY = nx * 0.085;
-      updateHover(nx, ny);
+      if (!isTouch) {
+        // Mouse-only parallax + hover feedback (skipped on touch so the console doesn't tilt toward the finger)
+        hoverOffsetX = ny * 0.055;
+        hoverOffsetY = nx * 0.085;
+        updateHover(nx, ny);
+      } else {
+        hoverOffsetX = 0;
+        hoverOffsetY = 0;
+      }
 
-      // Background mouse ripple + custom cursor follow the pointer
+      // Background ripple follows mouse / finger; custom reticle cursor is mouse-only
       const mdx = lastPointerX === null ? 0 : e.clientX - lastPointerX;
       const mdy = lastPointerY === null ? 0 : e.clientY - lastPointerY;
       mouseEnergy = Math.min(1, mouseEnergy + Math.hypot(mdx, mdy) / 90);
       lastPointerX = e.clientX;
       lastPointerY = e.clientY;
       bgUniforms.uMouse.value.set(e.clientX, window.innerHeight - e.clientY);
-      if (e.pointerType !== 'touch') {
+      if (!isTouch) {
         document.documentElement.classList.add('pc-on');
         cursorEl.classList.remove('pc-hidden');
         moveCursor(e.clientX, e.clientY);
         syncCursorState(e);
       }
 
-      if (isDragging) {
+      if (isDragging && e.pointerId === activePointerId) {
         const dx = e.clientX - lastX;
         const dy = e.clientY - lastY;
-        if (Math.hypot(dx, dy) > 3) dragMoved = true;
-        targetRotY += dx * 0.0065;
-        targetRotX += dy * 0.0065;
+        if (Math.hypot(dx, dy) > (isTouch ? 6 : 3)) dragMoved = true;
+        const sens = isTouch ? 0.0075 : 0.0065;
+        targetRotY += dx * sens;
+        targetRotX += dy * sens;
         targetRotX = THREE.MathUtils.clamp(targetRotX, -0.75, 0.65);
         lastX = e.clientX;
         lastY = e.clientY;
-        if (e.pointerType !== 'touch') syncCursorState(e);
+        if (!isTouch) syncCursorState(e);
       }
     });
 
@@ -3540,7 +3581,16 @@
     });
     window.addEventListener('blur', hideCursor);
 
+    function endDrag(e) {
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+      isDragging = false;
+      dragMoved = false;
+      activePointerId = null;
+      cursorEl.classList.remove('drag');
+    }
+
     window.addEventListener('pointerup', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       if (isDragging && !dragMoved) {
         pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
         pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -3550,9 +3600,9 @@
           triggerButton(hits[0].object.userData);
         }
       }
-      isDragging = false;
-      cursorEl.classList.remove('drag');
+      endDrag(e);
     });
+    window.addEventListener('pointercancel', endDrag);
 
     // Double click to smoothly reset console to exact hero pose
     canvas.addEventListener('dblclick', () => {
@@ -3571,13 +3621,50 @@
       }
     });
 
-    // --- Responsive Resize ---
+    // --- Responsive Resize / Mobile Framing ---
+    // Desktop keeps the original hero framing. On touch devices the console is fitted to the
+    // viewport (never oversized / clipped) and lifted into the upper-centre on portrait screens.
+    const CAM_TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(34 / 2));
+    const CONSOLE_SILHOUETTE_W = 4.15; // projected width at the hero pose (world units)
+    const CONSOLE_SILHOUETTE_H = 4.90; // projected height at the hero pose (world units)
+    const MOBILE_VIEW = {
+      camY: 0.25,
+      portraitFit: 0.76,
+      landscapeFit: 0.84,
+      portraitLift: 0.055,
+      landscapeLift: 0.03
+    };
+    function applyResponsiveView(w, h) {
+      const aspect = w / h;
+      const portrait = aspect < 0.85;
+      let camZ = w < 720 ? 13.6 : 10.6;
+      let posX = HERO_POS.x;
+      let posY = HERO_POS.y;
+      const camY = MOBILE_VIEW.camY;
+      if (IS_TOUCH) {
+        const fit = portrait ? MOBILE_VIEW.portraitFit : MOBILE_VIEW.landscapeFit;
+        const distW = CONSOLE_SILHOUETTE_W / (2 * CAM_TAN_HALF_FOV * aspect * fit);
+        const distH = CONSOLE_SILHOUETTE_H / (2 * CAM_TAN_HALF_FOV * MOBILE_VIEW.landscapeFit);
+        camZ = Math.max(10.6, HERO_POS.z + (portrait ? distW : Math.max(distW, distH)));
+        const visH = 2 * (camZ - HERO_POS.z) * CAM_TAN_HALF_FOV;
+        posX = portrait ? 0 : HERO_POS.x;
+        posY = camY + visH * (portrait ? MOBILE_VIEW.portraitLift : MOBILE_VIEW.landscapeLift);
+      }
+      view.camZ = camZ;
+      view.posX = posX;
+      view.posY = posY;
+      camera.aspect = aspect;
+      camera.position.set(0, camY, camZ);
+      camera.updateProjectionMatrix();
+      consoleRoot.position.x = posX;
+      consoleRoot.position.y = posY;
+      consoleRoot.position.z = HERO_POS.z;
+    }
     function onResize() {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      camera.aspect = w / h;
-      camera.position.z = w < 720 ? 13.6 : 10.6;
-      camera.updateProjectionMatrix();
+      applyResponsiveView(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO_CAP));
       renderer.setSize(w, h);
       bgUniforms.uResolution.value.set(w, h);
     }
@@ -3586,6 +3673,11 @@
 
     // --- Main Animation Loop ---
     const clock = new THREE.Clock();
+    const lastShadowRot = new THREE.Euler();
+    let shadowPoseInit = false;
+    let mainShadowDirty = true;
+    let innerShadowDirty = true;
+    let lastInnerT = -1;
 
     function animate() {
       requestAnimationFrame(animate);
@@ -3594,9 +3686,9 @@
 
       bgUniforms.uTime.value = t;
 
-      // Smooth damped rotation + subtle floating bob
+      // Smooth damped rotation + subtle floating bob (base height depends on desktop / touch framing)
       const floatY = Math.sin(t * 1.35) * 0.035;
-      consoleRoot.position.y = -0.44 + floatY;
+      consoleRoot.position.y = view.posY + floatY;
       consoleRoot.rotation.x += (targetRotX + hoverOffsetX - consoleRoot.rotation.x) * 0.09;
       consoleRoot.rotation.y += (targetRotY + hoverOffsetY - consoleRoot.rotation.y) * 0.09;
       consoleRoot.rotation.z += (targetRotZ - consoleRoot.rotation.z) * 0.09;
@@ -3623,25 +3715,48 @@
       bigLedRing.material.color.setHex(0x3cf281).multiplyScalar(Math.min(ledK, 1.7));
 
       // Living Minecraft-style voxel house diorama inside Slot 2 & render to offscreen texture
-      if (activeSlot === 2) {
+      // (on touch devices it refreshes at ~30fps to keep the main scene at 60fps)
+      const innerDue = !IS_TOUCH || lastInnerT < 0 || (t - lastInnerT) >= 0.031;
+      if (activeSlot === 2 && innerDue) {
+        lastInnerT = t;
         mcTick(t);
 
+        if (IS_TOUCH) {
+          // The diorama's sun + geometry are static, so its shadow map only needs one render
+          renderer.shadowMap.needsUpdate = innerShadowDirty;
+          innerShadowDirty = false;
+        }
         renderer.setRenderTarget(screenRT);
         renderer.render(innerScene, innerCamera);
         renderer.setRenderTarget(null);
       }
 
       // Spring-back physics for tactile buttons
+      let pressAnimating = false;
       interactiveButtons.forEach((btn) => {
         const d = btn.userData;
         if (d.press > 0.001) {
           d.press *= Math.pow(0.001, dt);
           const depth = d.buttonId === 'confirm' ? -0.065 : (d.buttonId === 'sound' ? -0.03 : -0.038);
           d.plunger.position.z = d.press * depth;
+          pressAnimating = true;
         } else {
           d.plunger.position.z = 0;
         }
       });
+
+      // Touch tier: refresh main-scene shadow maps only while the console is actually moving
+      if (IS_TOUCH) {
+        const cr = consoleRoot.rotation;
+        const rotDelta = Math.abs(cr.x - lastShadowRot.x) + Math.abs(cr.y - lastShadowRot.y) + Math.abs(cr.z - lastShadowRot.z);
+        if (!shadowPoseInit || pressAnimating || rotDelta > 0.0008) {
+          mainShadowDirty = true;
+          lastShadowRot.copy(cr);
+          shadowPoseInit = true;
+        }
+        renderer.shadowMap.needsUpdate = mainShadowDirty;
+        mainShadowDirty = false;
+      }
 
       renderer.render(scene, camera);
     }
