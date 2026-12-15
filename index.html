@@ -58,26 +58,7 @@
       right: 38px;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      pointer-events: auto;
-    }
-    .brand-logo {
-      display: flex;
-      align-items: center;
-      height: 30px;
-    }
-    .brand-sub {
-      font-size: 9px;
-      line-height: 1.42;
-      font-weight: 400;
-      color: #c2c8d8;
-      letter-spacing: 0.015em;
+      justify-content: flex-end;
     }
 
     .top-actions {
@@ -116,234 +97,8 @@
     .btn-sound:hover { background: rgba(255, 255, 255, 0.08); }
     .btn-sound:active { transform: scale(0.92); }
 
-    .dock {
-      position: absolute;
-      right: 38px;
-      top: 50%;
-      transform: translateY(-48%);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      pointer-events: auto;
-    }
-    .slot {
-      position: relative;
-      width: 46px;
-      height: 70px;
-      border-radius: 5px;
-      background: #0d121f;
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      cursor: pointer;
-      overflow: visible;
-      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.25s ease;
-      display: grid;
-      place-items: center;
-      padding: 0;
-    }
-    .slot:hover {
-      transform: translateX(-3px);
-      border-color: rgba(255, 255, 255, 0.24);
-    }
-    .slot-art {
-      width: 100%;
-      height: 100%;
-      border-radius: 4px;
-      overflow: hidden;
-      display: block;
-    }
-    .slot.active {
-      background: radial-gradient(circle at 50% 50%, #1d6b3f 0%, #0b2617 85%);
-      border: 1.5px solid #3cf281;
-      box-shadow: 0 0 18px rgba(60, 242, 129, 0.42), inset 0 0 14px rgba(60, 242, 129, 0.32);
-    }
-    .slot-badge {
-      position: absolute;
-      top: -5px;
-      left: -5px;
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      display: grid;
-      place-items: center;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
-      z-index: 2;
-    }
-    .slot-badge.blue { background: #2d7dff; border: 1.5px solid #96c3ff; }
-    .slot-badge.purple { background: #7f46ff; border: 1.5px solid #c9b0ff; }
-    .slot-locked {
-      background: rgba(11, 14, 24, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.05);
-    }
-    .slot.active-purple {
-      background: radial-gradient(circle at 50% 50%, #5c2bc2 0%, #1d0e3f 85%);
-      border: 1.5px solid #a875ff;
-      box-shadow: 0 0 20px rgba(168, 117, 255, 0.55), inset 0 0 14px rgba(168, 117, 255, 0.35);
-    }
-
-    /* --- RPG Category View (Reference Image 3) --- */
-    .category-view {
-      position: fixed;
-      inset: 0;
-      z-index: 5;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-      background:
-        radial-gradient(circle at 46% 68%, rgba(116, 46, 224, 0.55) 0%, rgba(28, 14, 62, 0.78) 48%, #070812 88%);
-      overflow: hidden;
-    }
-    .category-view.open {
-      opacity: 1;
-      pointer-events: auto;
-    }
-    .category-grid {
-      position: absolute;
-      inset: 0;
-      background-image: radial-gradient(rgba(162, 114, 255, 0.28) 2px, transparent 2px);
-      background-size: 11px 11px;
-      mask-image: radial-gradient(circle at 46% 68%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.12) 72%);
-      -webkit-mask-image: radial-gradient(circle at 46% 68%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.12) 72%);
-      pointer-events: none;
-    }
-    .cat-header {
-      position: absolute;
-      top: 108px;
-      left: 38px;
-      max-width: 440px;
-      z-index: 4;
-    }
-    .cat-title {
-      font-size: clamp(54px, 7vw, 82px);
-      font-weight: 900;
-      line-height: 0.88;
-      letter-spacing: -0.04em;
-      color: #ffffff;
-    }
-    .cat-script {
-      font-family: 'Bungee', sans-serif;
-      font-size: clamp(15px, 1.8vw, 21px);
-      font-weight: 400;
-      letter-spacing: 0.02em;
-      color: #9f7eff;
-      margin-left: 14px;
-      margin-top: 2px;
-      transform: rotate(-2deg);
-      display: inline-block;
-    }
-    .cat-about-label {
-      margin-top: 22px;
-      font-size: 9px;
-      font-weight: 400;
-      letter-spacing: 0.06em;
-      color: #8468e6;
-      text-transform: uppercase;
-    }
-    .cat-about-desc {
-      margin-top: 4px;
-      font-size: 9.5px;
-      line-height: 1.65;
-      color: #b7bdd1;
-      font-weight: 400;
-    }
-    .cat-ribbon {
-      position: absolute;
-      left: -8%;
-      right: -8%;
-      top: 56%;
-      height: 54px;
-      background: #cbbdff;
-      color: #120f1e;
-      display: flex;
-      align-items: center;
-      gap: 22px;
-      padding: 0 28px;
-      transform: rotate(-16deg);
-      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
-      z-index: 2;
-      white-space: nowrap;
-      overflow: hidden;
-      font-weight: 400;
-      font-size: 20px;
-      letter-spacing: 0.01em;
-    }
-    .ribbon-dot {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      display: inline-grid;
-      place-items: center;
-      flex: 0 0 auto;
-    }
-    .ribbon-dot.teal { background: #38e59a; border: 4px solid #ffffff; }
-    .ribbon-dot.orange { background: #ff5d1f; }
-    .cards-fan {
-      position: absolute;
-      left: 50%;
-      bottom: -18px;
-      transform: translateX(-50%);
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-      z-index: 3;
-      padding-right: 42px;
-    }
-    .game-card {
-      position: relative;
-      width: clamp(148px, 14.5vw, 210px);
-      aspect-ratio: 3 / 4.25;
-      border-radius: 14px;
-      background: #f5f2ff;
-      padding: 5px 5px 26px 5px;
-      box-shadow: -10px 16px 36px rgba(0, 0, 0, 0.65);
-      cursor: pointer;
-      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
-      margin-left: -24px;
-      transform-origin: bottom center;
-      border: 2px solid rgba(255, 255, 255, 0.9);
-    }
-    .game-card:first-child { margin-left: 0; }
-    .game-card:nth-child(1) { transform: rotate(-6deg) translateY(20px); z-index: 1; }
-    .game-card:nth-child(2) { transform: rotate(-3deg) translateY(6px); z-index: 2; }
-    .game-card:nth-child(3) { transform: rotate(0deg) translateY(-4px); z-index: 3; }
-    .game-card:nth-child(4) { transform: rotate(3.5deg) translateY(6px); z-index: 4; }
-    .game-card:nth-child(5) { transform: rotate(7deg) translateY(22px); z-index: 5; }
-    .game-card:hover {
-      transform: translateY(-22px) scale(1.05) rotate(0deg) !important;
-      z-index: 20 !important;
-      box-shadow: 0 22px 48px rgba(130, 82, 255, 0.55);
-    }
-    .game-card.voted {
-      border-color: #3cf281;
-      box-shadow: 0 0 28px rgba(60, 242, 129, 0.65);
-    }
-    .game-card canvas {
-      width: 100%;
-      height: 100%;
-      border-radius: 10px;
-      display: block;
-    }
-    .game-card-foot {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 5px;
-      text-align: center;
-      font-size: 8px;
-      font-weight: 400;
-      letter-spacing: 0.02em;
-      color: #211b35;
-    }
-
     @media (max-width: 720px) {
       .topbar { top: 16px; left: 18px; right: 18px; }
-      .brand-sub { font-size: 9px; }
-      .dock { right: 10px; gap: 7px; }
-      .slot { width: 36px; height: 56px; }
-      .cat-header { top: 72px; left: 18px; right: 58px; }
-      .cat-title { font-size: 48px; }
-      .cat-ribbon { top: 54%; height: 46px; font-size: 16px; gap: 14px; }
-      .cards-fan { padding-right: 0; bottom: -8px; }
-      .game-card { width: 90px; margin-left: -25px; }
     }
 
     /* Custom rounded-square reticle cursor: red dot normally, green dot when pointing at a clickable button */
@@ -1193,41 +948,10 @@
 
   <canvas id="webgl-canvas"></canvas>
 
-  <section class="category-view" id="category-view" aria-hidden="true">
-    <div class="category-grid"></div>
-    <div class="cat-header">
-      <div class="cat-title">RPG</div>
-      <div class="cat-script">worthy of a ballad</div>
-      <div class="cat-about-label">ABOUT THIS CATEGORY</div>
-      <div class="cat-about-desc">Role-playing games: progression, choices, big worlds. From JRPGs to tactics.</div>
-    </div>
-    <div class="cat-ribbon" id="cat-ribbon">
-      <span>RPG</span><span style="color:#38e59a">★</span>
-      <span>BEST RPG</span><span class="ribbon-dot teal"></span>
-      <span>BEST RPG</span><span class="ribbon-dot orange"></span>
-      <span>RPG</span><span style="color:#38e59a">★</span>
-      <span>BEST RPG</span><span class="ribbon-dot teal"></span>
-      <span>RPG</span><span style="color:#38e59a">★</span>
-      <span>BEST RPG</span>
-    </div>
-    <div class="cards-fan" id="cards-fan"></div>
-  </section>
-
   <div class="hud">
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-logo" aria-label="C418">
-          <svg width="61" height="28" viewBox="0 0 61 28" fill="none">
-            <text x="0" y="23" font-family="Bungee, sans-serif" font-weight="400" font-size="19" letter-spacing="-0.4"><tspan fill="#FF5D1F">C</tspan><tspan fill="#FFFFFF">418</tspan></text>
-          </svg>
-        </div>
-        <div class="brand-sub" id="brand-sub">
-          Fema Andara Haqi<br />A Design Web
-        </div>
-      </div>
-
       <div class="top-actions">
-        <button class="btn-lang" id="btn-lang" type="button">RU</button>
+        <button class="btn-lang" id="btn-lang" type="button">ID</button>
         <button class="btn-sound" id="btn-sound" type="button" aria-label="Toggle sound">
           <svg id="icon-sound" width="22" height="22" viewBox="0 0 22 22" fill="none">
             <path d="M3 8H6V14H3V8Z" fill="white"/>
@@ -1239,51 +963,6 @@
         </button>
       </div>
     </header>
-
-    <aside class="dock" id="dock">
-      <button class="slot" data-slot="0" type="button" title="Onimusha">
-        <span class="slot-badge blue">
-          <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
-            <circle cx="6" cy="6" r="4.5" stroke="white" stroke-width="1.3"/>
-            <path d="M6 3.3V6.3L8 7.5" stroke="white" stroke-width="1.3" stroke-linecap="round"/>
-          </svg>
-        </span>
-        <canvas class="slot-art" id="thumb-0" width="92" height="140"></canvas>
-      </button>
-
-      <button class="slot" data-slot="1" type="button" title="Grand Theft Auto VI">
-        <span class="slot-badge purple">
-          <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
-            <path d="M2 8.5L3 4L6 6L9 4L10 8.5H2Z" fill="white"/>
-          </svg>
-        </span>
-        <canvas class="slot-art" id="thumb-1" width="92" height="140"></canvas>
-      </button>
-
-      <button class="slot active" data-slot="2" type="button" title="Fema Prediction">
-        <svg width="20" height="20" viewBox="0 0 16 16" fill="none" style="filter: drop-shadow(0 0 6px rgba(255,255,255,0.85));">
-          <path d="M3 3H6V4H7V5H9V4H10V3H13V4H14V8H13V10H11V12H9V14H7V12H5V10H3V8H2V4H3V3Z" fill="#FFFFFF"/>
-        </svg>
-      </button>
-
-      <button class="slot" data-slot="3" type="button" title="Best RPG Category">
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <path d="M13.8 2.2L15.8 4.2L7.6 12.4L9.2 14L7.8 15.4L5.6 13.2L3.5 15.3L2.5 14.3L4.6 12.2L2.4 10L3.8 8.6L5.4 10.2L13.8 2.2Z" fill="#d8c9ff"/>
-        </svg>
-      </button>
-
-      <button class="slot slot-locked" data-slot="4" type="button" title="Locked Prediction">
-        <svg width="14" height="18" viewBox="0 0 10 14" fill="none">
-          <path d="M2 2H8V4H9V7H7V9H5V7H7V4H3V5H1V3H2V2ZM4 11H6V13H4V11Z" fill="#464e63"/>
-        </svg>
-      </button>
-
-      <button class="slot slot-locked" data-slot="5" type="button" title="Locked Prediction">
-        <svg width="14" height="18" viewBox="0 0 10 14" fill="none">
-          <path d="M2 2H8V4H9V7H7V9H5V7H7V4H3V5H1V3H2V2ZM4 11H6V13H4V11Z" fill="#464e63"/>
-        </svg>
-      </button>
-    </aside>
   </div>
 
   <script type="module">
@@ -1522,97 +1201,6 @@
       osc.stop(now + duration);
     }
 
-    // --- Thumbnail Artwork Generators ---
-    function drawThumbnail0() {
-      const c = document.getElementById('thumb-0');
-      const g = c.getContext('2d');
-      const bg = g.createLinearGradient(0, 0, 0, 140);
-      bg.addColorStop(0, '#18242e');
-      bg.addColorStop(0.55, '#46331e');
-      bg.addColorStop(1, '#100c09');
-      g.fillStyle = bg;
-      g.fillRect(0, 0, 92, 140);
-
-      // Atmospheric moon glow
-      const moon = g.createRadialGradient(54, 34, 4, 54, 34, 44);
-      moon.addColorStop(0, 'rgba(255,212,130,0.65)');
-      moon.addColorStop(1, 'rgba(255,212,130,0)');
-      g.fillStyle = moon;
-      g.fillRect(0, 0, 92, 92);
-
-      // Samurai silhouette & katana gleam
-      g.fillStyle = '#0d0b0c';
-      g.beginPath();
-      g.moveTo(22, 130);
-      g.lineTo(34, 62);
-      g.lineTo(48, 56);
-      g.lineTo(66, 65);
-      g.lineTo(74, 130);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#191414';
-      g.beginPath();
-      g.ellipse(48, 45, 19, 7, -0.08, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = '#ffcf76';
-      g.lineWidth = 1.6;
-      g.beginPath();
-      g.moveTo(16, 86);
-      g.lineTo(78, 32);
-      g.stroke();
-
-      g.fillStyle = 'rgba(0,0,0,0.55)';
-      g.fillRect(0, 108, 92, 32);
-      g.fillStyle = '#e8c47a';
-      g.font = '400 9px Bungee, sans-serif';
-      g.textAlign = 'center';
-      g.fillText('ONIMUSHA', 46, 127);
-    }
-
-    function drawThumbnail1() {
-      const c = document.getElementById('thumb-1');
-      const g = c.getContext('2d');
-      const sky = g.createLinearGradient(0, 0, 0, 140);
-      sky.addColorStop(0, '#4d2b7a');
-      sky.addColorStop(0.45, '#e85a98');
-      sky.addColorStop(0.85, '#ff9d62');
-      sky.addColorStop(1, '#261439');
-      g.fillStyle = sky;
-      g.fillRect(0, 0, 92, 140);
-
-      // Palms & characters silhouette
-      g.fillStyle = '#1b0f2e';
-      g.fillRect(10, 68, 4, 72);
-      g.fillRect(76, 58, 4, 82);
-      for (let i = -2; i <= 2; i++) {
-        g.beginPath();
-        g.ellipse(12 + i * 7, 67 + Math.abs(i) * 2, 10, 2.5, i * 0.3, 0, Math.PI * 2);
-        g.fill();
-        g.beginPath();
-        g.ellipse(78 + i * 7, 57 + Math.abs(i) * 2, 10, 2.5, i * 0.3, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.fillStyle = '#120a21';
-      g.beginPath();
-      g.arc(38, 95, 9, 0, Math.PI * 2);
-      g.arc(54, 98, 8, 0, Math.PI * 2);
-      g.fill();
-      g.fillRect(28, 102, 38, 38);
-
-      // VI badge
-      g.fillStyle = '#ffffff';
-      g.font = '400 13px Bungee, sans-serif';
-      g.textAlign = 'center';
-      g.fillText('grand', 46, 40);
-      g.fillText('theft', 46, 53);
-      g.fillText('auto', 46, 66);
-      g.fillStyle = '#ff6bc9';
-      g.font = '400 22px Bungee, sans-serif';
-      g.fillText('VI', 46, 87);
-    }
-
-    drawThumbnail0();
-    drawThumbnail1();
     loaderSet(16);
     await nextPaint();
 
@@ -2618,7 +2206,7 @@
       }
     }
 
-    // --- Alternate Screen Textures for Slots 0, 1, 3-5 ---
+    // --- Alternate Screen Textures for Slots 0, 1, 4, 5 ---
     function createSlotScreenTex(mode) {
       const c = document.createElement('canvas');
       c.width = 1024;
@@ -2712,7 +2300,6 @@
       0: createSlotScreenTex(0),
       1: createSlotScreenTex(1),
       2: screenRT.texture,
-      3: createSlotScreenTex(3),
       4: createSlotScreenTex(4),
       5: createSlotScreenTex(5)
     };
@@ -4201,108 +3788,33 @@
     addWire([[0.135, holeTopY - 0.042, -0.928], [0.105, holeTopY - 0.092, -0.954], [0.056, pcbY + 0.004, pcbZ - 0.012]], 0x14161c);
     addWire([[-0.205, holeTopY - 0.018, -0.930], [-0.165, holeTopY - 0.074, -0.960], [-0.062, pcbY + 0.011, pcbZ - 0.012]], 0xe0a521);
 
-    // --- RPG Category Fan Cards (Reference Image 3) ---
-    const categoryView = document.getElementById('category-view');
-    const cardsFan = document.getElementById('cards-fan');
-    const rpgCards = [
-      { title: 'FINAL FANTASY', sub: 'REBIRTH / REMAKE', bg1: '#f5f2ef', bg2: '#2d181e', accent: '#c92a2a', textCol: '#1b1416' },
-      { title: 'FIRE EMBLEM', sub: "FORTUNE'S WEAVE", bg1: '#f3f7ff', bg2: '#394b7a', accent: '#e0b354', textCol: '#161b2e' },
-      { title: 'MONSTER HUNTER', sub: 'STORIES 3', bg1: '#53b8f5', bg2: '#1f4e8c', accent: '#f7a23b', textCol: '#ffffff' },
-      { title: 'THE BLOOD OF', sub: 'DAWNWALKER', bg1: '#ff6c1a', bg2: '#290704', accent: '#ffb74d', textCol: '#ffe2c2' },
-      { title: 'TRAILS IN THE SKY', sub: '2ND CHAPTER', bg1: '#3d5de0', bg2: '#1a1b4b', accent: '#ffd33d', textCol: '#ffffff' }
-    ];
-
-    rpgCards.forEach((card, idx) => {
-      const el = document.createElement('div');
-      el.className = 'game-card';
-      el.title = `${card.title} — ${card.sub}`;
-
-      const cv = document.createElement('canvas');
-      cv.width = 300;
-      cv.height = 400;
-      const g = cv.getContext('2d');
-
-      const grad = g.createLinearGradient(0, 0, 0, 400);
-      grad.addColorStop(0, card.bg1);
-      grad.addColorStop(1, card.bg2);
-      g.fillStyle = grad;
-      g.fillRect(0, 0, 300, 400);
-
-      // Stylized emblem / sun / silhouette per card
-      const orb = g.createRadialGradient(150, 145, 16, 150, 145, 130);
-      orb.addColorStop(0, card.accent);
-      orb.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = orb;
-      g.fillRect(0, 0, 300, 300);
-
-      g.fillStyle = 'rgba(12, 10, 20, 0.35)';
-      g.beginPath();
-      g.arc(150, 175, 58, 0, Math.PI * 2);
-      g.fill();
-
-      // Title typography
-      g.fillStyle = card.textCol;
-      g.textAlign = 'center';
-      g.font = '400 22px Bungee, sans-serif';
-      g.fillText(card.title, 150, 326);
-      g.font = '400 16px Bungee, sans-serif';
-      g.fillText(card.sub, 150, 352);
-
-      const foot = document.createElement('div');
-      foot.className = 'game-card-foot';
-      foot.textContent = 'BEST RPG';
-
-      el.appendChild(cv);
-      el.appendChild(foot);
-      el.addEventListener('click', () => {
-        document.querySelectorAll('.game-card').forEach((c) => c.classList.remove('voted'));
-        el.classList.add('voted');
-        playClickSound(560 + idx * 45, 0.06, 'triangle');
-      });
-      cardsFan.appendChild(el);
-    });
     loaderSet(74);
     await nextPaint();
 
-    // --- Slot Switching Logic ---
+    // --- Screen Switching Logic (console D-pad / arrow keys) ---
     let activeSlot = 2;
-    const dockSlots = document.querySelectorAll('.slot');
-
+    const SLOT_ORDER = [0, 1, 2, 4, 5]; // slot 3 (sword / RPG category page) was removed
     function selectSlot(idx) {
+      if (!Object.prototype.hasOwnProperty.call(screenTextures, idx)) return;
       activeSlot = idx;
-      const isCategory = idx === 3;
-      dockSlots.forEach((el, i) => {
-        el.classList.toggle('active', i === idx && !isCategory);
-        el.classList.toggle('active-purple', i === idx && isCategory);
-      });
-
-      categoryView.classList.toggle('open', isCategory);
-      categoryView.setAttribute('aria-hidden', String(!isCategory));
-
-      if (!isCategory) {
-        screenUniforms.uMap.value = screenTextures[idx];
-        screenUniforms.uGlitch.value = 1.0;
-        const accents = [0x2e2112, 0x3b173c, 0x132b5e, 0x26124d, 0x0c1424, 0x0c1424];
-        bgUniforms.uAccent.value.setHex(accents[idx] || 0x132b5e);
-      }
+      screenUniforms.uMap.value = screenTextures[idx];
+      screenUniforms.uGlitch.value = 1.0;
+      const accents = [0x2e2112, 0x3b173c, 0x132b5e, 0x26124d, 0x0c1424, 0x0c1424];
+      bgUniforms.uAccent.value.setHex(accents[idx] || 0x132b5e);
       playClickSound(440 + idx * 35, 0.055);
     }
-
-    dockSlots.forEach((el) => {
-      el.addEventListener('click', () => {
-        const idx = Number(el.dataset.slot);
-        selectSlot(idx);
-      });
-    });
+    function stepSlot(dir) {
+      const pos = SLOT_ORDER.indexOf(activeSlot);
+      const next = SLOT_ORDER[(pos + dir + SLOT_ORDER.length) % SLOT_ORDER.length];
+      selectSlot(next);
+    }
 
     // --- Language & Sound UI Controls ---
     const btnLang = document.getElementById('btn-lang');
-    const brandSub = document.getElementById('brand-sub');
-    let isRuLabel = true;
+    let isIdLabel = true;
     btnLang.addEventListener('click', () => {
-      isRuLabel = !isRuLabel;
-      btnLang.textContent = isRuLabel ? 'RU' : 'EN';
-      brandSub.innerHTML = 'Fema Andara Haqi<br />A Design Web';
+      isIdLabel = !isIdLabel;
+      btnLang.textContent = isIdLabel ? 'ID' : 'EN';
       playClickSound(520, 0.04);
     });
 
@@ -4337,14 +3849,13 @@
       if (data.buttonId === 'confirm') {
         playClickSound(190, 0.09, 'square');
         screenUniforms.uFlash.value = 1.0;
-        setTimeout(() => selectSlot(3), 180);
       } else if (data.buttonId === 'sound') {
         playClickSound(soundMuted ? 620 : 420, 0.05, 'sine');
         setSoundMuted(!soundMuted);
       } else {
         playClickSound(360, 0.05, 'triangle');
-        if (data.buttonId === 'up') selectSlot((activeSlot + 5) % 6);
-        if (data.buttonId === 'down') selectSlot((activeSlot + 1) % 6);
+        if (data.buttonId === 'up') stepSlot(-1);
+        if (data.buttonId === 'down') stepSlot(1);
       }
     }
 
@@ -4391,7 +3902,7 @@
       pcCore.style.setProperty('--cy', y + 'px');
     }
     function syncCursorState(e) {
-      const overUI = !!(e.target && e.target.closest && e.target.closest('button, a, .slot, [role="button"]'));
+      const overUI = !!(e.target && e.target.closest && e.target.closest('button, a, [role="button"]'));
       cursorEl.classList.toggle('hot', !!hoveredBtn || overUI);
       cursorEl.classList.toggle('drag', isDragging && dragMoved);
     }
@@ -4487,8 +3998,8 @@
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       if (!introReady) return;
-      if (e.code === 'ArrowUp') selectSlot((activeSlot + 5) % 6);
-      if (e.code === 'ArrowDown') selectSlot((activeSlot + 1) % 6);
+      if (e.code === 'ArrowUp') stepSlot(-1);
+      if (e.code === 'ArrowDown') stepSlot(1);
       if (e.code === 'Space' || e.code === 'Enter') {
         const confirmBtn = interactiveButtons.find((b) => b.userData.buttonId === 'confirm');
         if (confirmBtn) triggerButton(confirmBtn.userData);
