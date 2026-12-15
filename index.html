@@ -129,20 +129,30 @@
       overflow: hidden;
       touch-action: none;
     }
+    /* Frozen orange background frame used only while the pixel wipe clips the loading page away */
+    #loader-snapshot {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      z-index: 0;
+      pointer-events: none;
+    }
     #loader-canvas {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
       display: block;
-      z-index: 1;
+      z-index: 2;
       opacity: 1;
     }
     /* Soft dark footing behind the percentage so the white digits stay readable on top of the orange tiles */
     .loader-shade {
       position: absolute;
       inset: 0;
-      z-index: 0;
+      z-index: 1;
       pointer-events: none;
       opacity: 1;
       background:
@@ -153,7 +163,7 @@
       position: absolute;
       left: 20px;
       bottom: 18px;
-      z-index: 2;
+      z-index: 3;
       pointer-events: none;
       opacity: 1;
     }
@@ -202,9 +212,10 @@
 </head>
 <body>
   <!-- Loading Screen: transparent overlay with pixel-art SD cards flying left → right (big → small) + big 000% → 100% counter
-       (no "LOADING" word). Nothing fades out: a black pixel wipe sweeps in from the bottom-right corner to the top-left,
-       then the same pixel wave clears to reveal the blue main page. The tile-grid background is one shared shader. -->
+       (no "LOADING" word). Nothing fades out: a pixel wipe sweeps from the bottom-right corner to the top-left in one pass —
+       the loading page is cut away in pixel blocks with black pixels popping on the wavefront, revealing the blue main page directly. -->
   <div id="loader" aria-hidden="true">
+    <canvas id="loader-snapshot" aria-hidden="true"></canvas>
     <div class="loader-shade" id="loader-shade"></div>
     <canvas id="loader-canvas"></canvas>
     <div class="loader-ui" id="loader-ui">
@@ -843,8 +854,8 @@
     const t0 = performance.now();
     function ease(u) { return u * u * (3 - 2 * u); }
 
-    // --- Exit: no fade-out. The black pixel wipe covers the loader completely, then calls __loaderHide()
-    // to remove the loading overlay instantly while the screen is solid black. ---
+    // --- Exit: no fade-out. The one-pass pixel wipe clips the loader away cell by cell, then calls __loaderHide()
+    // to stop rendering and dispose loader resources once the overlay is fully cut away. ---
     window.__loaderHide = function () {
       if (stopped) return;
       stopped = true;
@@ -4041,15 +4052,13 @@
     loaderSet(90);
     await nextPaint();
 
-    // --- Intro transition: black pixel wipe sweeping bottom-right → top-left (no fade-out) ---
-    // 1) the loading page (cards, percent, orange grid) stays fully visible; chunky black pixel blocks
-    //    appear from the bottom-right corner and sweep toward the top-left until the screen is solid black
-    // 2) under full black, the shared background shader switches to its blue main palette (uWarm = 0),
-    //    the console + HUD are revealed and the loader overlay is removed instantly
-    // 3) the black pixel wave keeps moving bottom-right → top-left, clearing away to unveil the blue page
-    const PIXEL_COVER_MS = 1100;
-    const PIXEL_HOLD_MS = 140;
-    const PIXEL_CLEAR_MS = 1100;
+    // --- Intro transition: one-pass pixel wipe bottom-right → top-left (no fade-out, no full-black frame) ---
+    // The loading page is cut away in chunky cells from the bottom-right corner toward the top-left.
+    // Black pixel squares pop on the wavefront and shrink away, so the blue main page shows through immediately.
+    // To keep the un-wiped part of the loading page orange, the current orange tile-grid frame is frozen into the
+    // loader overlay; the shared shader underneath switches to the blue main palette right away.
+    const PIXEL_WIPE_MS = 1600;
+    const PIXEL_CLIP_SPAN = 0.82; // fraction of the wipe used to cut the loading page away; the rest is the black pixel trail
     let introPhase = 'loading'; // 'loading' → 'wipe' → 'ready'
 
     const wipeCanvas = document.createElement('canvas');
@@ -4075,106 +4084,133 @@
       wipeCell = Math.min(72, Math.max(22, Math.round(Math.min(wipeW, wipeH) / 19)));
       wipeCols = Math.ceil(wipeW / wipeCell);
       wipeRows = Math.ceil(wipeH / wipeCell);
+      const denom = wipeCols + wipeRows - 1; // anti-diagonal count from bottom-right (0) to top-left (max)
       wipeCells = [];
       for (let r = 0; r < wipeRows; r++) {
         for (let c = 0; c < wipeCols; c++) {
-          // 0 = bottom-right corner, 1 = top-left corner
-          const cx = (c + 0.5) / wipeCols;
-          const cy = (r + 0.5) / wipeRows;
-          const diag = ((1 - cx) + (1 - cy)) / 2;
-          const jitter = (hashCell(c, r) - 0.5) * 0.16;
+          const a = (wipeCols - 1 - c) + (wipeRows - 1 - r); // 0 at bottom-right → max at top-left
           wipeCells.push({
             x: c * wipeCell,
             y: r * wipeCell,
-            key: Math.max(0, Math.min(1, diag + jitter))
+            removeAt: ((a + 0.5) / denom) * PIXEL_CLIP_SPAN,
+            pop: 0.018 + hashCell(c, r) * 0.022,
+            life: 0.11 + hashCell(c + 41, r + 17) * 0.06
           });
         }
       }
     }
 
-    function drawPixelCover(p) {
+    // Clip the loader overlay to the not-yet-reached cells (a left-justified pixel staircase).
+    // Returns null once every cell has been cut away.
+    function updateLoaderClip(p, loaderEl) {
+      const denom = wipeCols + wipeRows - 1;
+      const widths = new Array(wipeRows);
+      let anyVisible = false;
+      let anyRemoved = false;
+      for (let r = 0; r < wipeRows; r++) {
+        let w = 0;
+        for (let c = 0; c < wipeCols; c++) {
+          const a = (wipeCols - 1 - c) + (wipeRows - 1 - r);
+          if (p < ((a + 0.5) / denom) * PIXEL_CLIP_SPAN) w++;
+          else break;
+        }
+        widths[r] = w;
+        if (w > 0) anyVisible = true;
+        if (w < wipeCols) anyRemoved = true;
+      }
+      if (!anyVisible) return null;
+      if (!anyRemoved) {
+        loaderEl.style.clipPath = 'none';
+        loaderEl.style.webkitClipPath = 'none';
+        return 'rect';
+      }
+      const pts = [[0, 0], [widths[0] * wipeCell, 0]];
+      for (let r = 0; r < wipeRows; r++) {
+        const w = widths[r];
+        const y = (r + 1) * wipeCell;
+        pts.push([w * wipeCell, y]);
+        if (w === 0) break;
+        const nextW = r + 1 < wipeRows ? widths[r + 1] : 0;
+        if (nextW < w) pts.push([nextW * wipeCell, y]);
+      }
+      const poly = 'polygon(' + pts.map((pt) => pt[0].toFixed(1) + 'px ' + pt[1].toFixed(1) + 'px').join(', ') + ')';
+      loaderEl.style.clipPath = poly;
+      loaderEl.style.webkitClipPath = poly;
+      return 'poly';
+    }
+
+    // Black pixel squares: pop up on the wavefront, then shrink away to reveal the blue page underneath.
+    function drawPixelFront(p) {
       wipeCtx.setTransform(wipeDpr, 0, 0, wipeDpr, 0, 0);
       wipeCtx.clearRect(0, 0, wipeW, wipeH);
       wipeCtx.fillStyle = '#000000';
-      const grow = 0.22;
       for (let i = 0; i < wipeCells.length; i++) {
         const cell = wipeCells[i];
-        const local = (p - cell.key * (1 - grow)) / grow;
-        if (local <= 0) continue;
-        const e = local >= 1 ? 1 : 1 - Math.pow(1 - local, 3);
-        const s = wipeCell * (0.15 + 0.85 * e);
-        const pad = local >= 1 ? 0.6 : 0;
+        const r = cell.removeAt;
+        if (p <= r - cell.pop || p >= r + cell.life) continue;
+        let s;
+        if (p < r) {
+          const k = (p - (r - cell.pop)) / cell.pop;
+          const e = 1 - Math.pow(1 - k, 3);
+          s = wipeCell * (0.2 + 0.8 * e);
+        } else {
+          const k = (p - r) / cell.life;
+          const e = k * k * (3 - 2 * k);
+          s = wipeCell * (1 - e);
+        }
+        if (s <= 0.4) continue;
+        const pad = s >= wipeCell - 0.5 ? 0.6 : 0;
         wipeCtx.fillRect(cell.x + (wipeCell - s) / 2 - pad / 2, cell.y + (wipeCell - s) / 2 - pad / 2, s + pad, s + pad);
       }
-      if (p >= 1) wipeCtx.fillRect(0, 0, wipeW, wipeH);
-    }
-
-    function drawPixelClear(p) {
-      wipeCtx.setTransform(wipeDpr, 0, 0, wipeDpr, 0, 0);
-      wipeCtx.clearRect(0, 0, wipeW, wipeH);
-      wipeCtx.fillStyle = '#000000';
-      const vanish = 0.24;
-      for (let i = 0; i < wipeCells.length; i++) {
-        const cell = wipeCells[i];
-        const local = (p - cell.key * (1 - vanish)) / vanish;
-        if (local >= 1) continue;
-        const e = local <= 0 ? 0 : local * local * (3 - 2 * local);
-        const s = wipeCell * (1 - e);
-        if (s <= 0.4) continue;
-        wipeCtx.fillRect(cell.x + (wipeCell - s) / 2, cell.y + (wipeCell - s) / 2, s, s);
-      }
-    }
-
-    function revealMainScene() {
-      if (introReady) return;
-      introReady = true;
-      // The screen is solid black right now: swap the shared shader to the blue main palette underneath
-      bgUniforms.uWarm.value = 0;
-      consoleRoot.visible = true;
-      if (typeof window.__loaderHide === 'function') {
-        window.__loaderHide();
-      } else {
-        const loaderEl = document.getElementById('loader');
-        if (loaderEl) loaderEl.style.display = 'none';
-      }
-      document.documentElement.classList.remove('is-loading');
-    }
-
-    function startPixelWipe(onCovered) {
-      layoutPixelWipe();
-      wipeCanvas.style.display = 'block';
-      const startedAt = performance.now();
-      let covered = false;
-      let holdUntil = 0;
-      let clearedAt = 0;
-      function step(now) {
-        if (!covered) {
-          const p = Math.min(1, Math.max(0, (now - startedAt) / PIXEL_COVER_MS));
-          drawPixelCover(p);
-          if (p >= 1) {
-            covered = true;
-            holdUntil = now + PIXEL_HOLD_MS;
-            if (onCovered) onCovered();
-          }
-        } else if (now >= holdUntil) {
-          if (!clearedAt) clearedAt = now;
-          const p = Math.min(1, Math.max(0, (now - clearedAt) / PIXEL_CLEAR_MS));
-          drawPixelClear(p);
-          if (p >= 1) {
-            wipeCanvas.style.display = 'none';
-            introPhase = 'ready';
-            return;
-          }
-        }
-        requestAnimationFrame(step);
-      }
-      requestAnimationFrame(step);
     }
 
     function finishLoadingElements() {
       if (introPhase !== 'loading') return;
       introPhase = 'wipe';
-      startPixelWipe(revealMainScene);
+      introReady = true;
+      const loaderEl = document.getElementById('loader');
+      layoutPixelWipe();
+
+      // 1) Freeze the current orange loading background into the loader overlay so the remaining (not yet cut)
+      //    part of the loading page stays pixel-identical over the now-blue main shader.
+      const snap = document.getElementById('loader-snapshot');
+      try {
+        renderer.render(scene, camera); // fresh orange frame in this task
+        snap.width = canvas.width;
+        snap.height = canvas.height;
+        snap.getContext('2d').drawImage(canvas, 0, 0);
+        snap.style.display = 'block';
+      } catch (e) {}
+
+      // 2) Switch the shared background shader + console + HUD to the blue main page immediately (no black cover)
+      bgUniforms.uWarm.value = 0;
+      consoleRoot.visible = true;
+      document.documentElement.classList.remove('is-loading');
+
+      // 3) One-pass pixel wipe: cut the loader overlay away from bottom-right → top-left,
+      //    with black pixels popping on the wavefront and dissolving directly into the blue page
+      wipeCanvas.style.display = 'block';
+      let loaderGone = false;
+      const startedAt = performance.now();
+      function step(now) {
+        const p = Math.min(1, Math.max(0, (now - startedAt) / PIXEL_WIPE_MS));
+        const clip = updateLoaderClip(p, loaderEl);
+        if (clip === null && !loaderGone) {
+          loaderGone = true;
+          loaderEl.style.clipPath = 'none';
+          loaderEl.style.webkitClipPath = 'none';
+          if (typeof window.__loaderHide === 'function') window.__loaderHide();
+          else loaderEl.style.display = 'none';
+        }
+        drawPixelFront(p);
+        if (p >= 1) {
+          wipeCanvas.style.display = 'none';
+          introPhase = 'ready';
+          return;
+        }
+        requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
     }
     if (typeof window.__loaderOnFinish === 'function') window.__loaderOnFinish(finishLoadingElements);
     else finishLoadingElements();
