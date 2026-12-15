@@ -180,6 +180,17 @@
       .loader-ui { left: 22px; bottom: 14px; }
       .loader-count { font-size: clamp(58px, 19vh, 104px); }
     }
+    /* Black pixel wipe transition (sweeps bottom-right → top-left, above loader and HUD) */
+    #pixel-wipe {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      z-index: 9500;
+      pointer-events: none;
+      image-rendering: pixelated;
+    }
   </style>
   <script type="importmap">
     {
@@ -191,7 +202,8 @@
 </head>
 <body>
   <!-- Loading Screen: transparent overlay with pixel-art SD cards flying left → right (big → small) + big 000% → 100% counter
-       (no "LOADING" word). The orange → blue tile-grid background is the main scene's single background shader (never two layers). -->
+       (no "LOADING" word). Nothing fades out: a black pixel wipe sweeps in from the bottom-right corner to the top-left,
+       then the same pixel wave clears to reveal the blue main page. The tile-grid background is one shared shader. -->
   <div id="loader" aria-hidden="true">
     <div class="loader-shade" id="loader-shade"></div>
     <canvas id="loader-canvas"></canvas>
@@ -273,8 +285,6 @@
   (function initLoaderCards() {
     const loaderEl = document.getElementById('loader');
     const canvas = document.getElementById('loader-canvas');
-    const uiEl = document.getElementById('loader-ui');
-    const shadeEl = document.getElementById('loader-shade');
     if (!loaderEl || !canvas) return;
 
     const IS_COARSE = window.matchMedia('(pointer: coarse)').matches;
@@ -833,16 +843,15 @@
     const t0 = performance.now();
     function ease(u) { return u * u * (3 - 2 * u); }
 
-    // --- Exit phase: fade ONLY the loading elements (SD cards, halos, dust) slowly.
-    // The tile-grid background lives in the main scene and is never faded — it morphs orange → blue afterwards. ---
-    let fadeStart = -1;
-    let fadeDuration = 1400;
-    let fadeGoneCb = null;
-    window.__loaderFadeOut = function (durationMs, onGone) {
-      if (fadeStart >= 0) return;
-      fadeStart = performance.now();
-      fadeDuration = Math.max(200, Number(durationMs) || 1400);
-      fadeGoneCb = typeof onGone === 'function' ? onGone : null;
+    // --- Exit: no fade-out. The black pixel wipe covers the loader completely, then calls __loaderHide()
+    // to remove the loading overlay instantly while the screen is solid black. ---
+    window.__loaderHide = function () {
+      if (stopped) return;
+      stopped = true;
+      loaderEl.style.display = 'none';
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      setTimeout(disposeAll, 80);
     };
 
     function frame(now) {
@@ -884,35 +893,9 @@
       dustGroup.position.y = Math.cos(t * 0.14) * 0.16;
       dustMat.opacity = 0.32 + 0.08 * Math.sin(t * 0.8);
 
-      let fadeDone = false;
-      if (fadeStart >= 0) {
-        const raw = Math.min(1, Math.max(0, (now - fadeStart) / fadeDuration));
-        const eased = raw * raw * (3 - 2 * raw);
-        const vis = 1 - eased;
-        const visCss = vis <= 0.001 ? '0' : vis.toFixed(3);
-        canvas.style.opacity = visCss;
-        if (uiEl) uiEl.style.opacity = visCss;
-        if (shadeEl) shadeEl.style.opacity = visCss;
-        if (raw >= 1) fadeDone = true;
-      }
-
-      // Transparent canvas: only cards / halos / dust are drawn over the shared background
+      // Transparent canvas: only cards / halos / dust are drawn over the shared background.
+      // They stay fully visible until the black pixel wipe covers the screen.
       renderer.render(scene, camera);
-
-      if (fadeDone) {
-        stopped = true;
-        canvas.style.opacity = '0';
-        if (uiEl) uiEl.style.opacity = '0';
-        if (shadeEl) shadeEl.style.opacity = '0';
-        loaderEl.style.display = 'none';
-        if (raf) cancelAnimationFrame(raf);
-        raf = 0;
-        const cb = fadeGoneCb;
-        fadeGoneCb = null;
-        setTimeout(disposeAll, 80);
-        if (cb) cb();
-        return;
-      }
       raf = requestAnimationFrame(frame);
     }
 
@@ -4058,36 +4041,140 @@
     loaderSet(90);
     await nextPaint();
 
-    // --- Intro transition choreography (starts when the loader timer finishes) ---
-    // 1) loading elements (SD cards, halos, dust) fade out slowly over the orange tile background
-    // 2) the SAME background shader blends orange (uWarm=1) → blue (uWarm=0) — one layer, never faded
-    // 3) once the background is blue, the console + HUD appear
-    const LOADER_FADE_MS = 1400;
-    const BG_MORPH_MS = 1800;
-    let introPhase = 'loading'; // 'loading' → 'morph' → 'ready'
-    let morphStart = 0;
-    function easeInOutCubic(x) {
-      return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    // --- Intro transition: black pixel wipe sweeping bottom-right → top-left (no fade-out) ---
+    // 1) the loading page (cards, percent, orange grid) stays fully visible; chunky black pixel blocks
+    //    appear from the bottom-right corner and sweep toward the top-left until the screen is solid black
+    // 2) under full black, the shared background shader switches to its blue main palette (uWarm = 0),
+    //    the console + HUD are revealed and the loader overlay is removed instantly
+    // 3) the black pixel wave keeps moving bottom-right → top-left, clearing away to unveil the blue page
+    const PIXEL_COVER_MS = 1100;
+    const PIXEL_HOLD_MS = 140;
+    const PIXEL_CLEAR_MS = 1100;
+    let introPhase = 'loading'; // 'loading' → 'wipe' → 'ready'
+
+    const wipeCanvas = document.createElement('canvas');
+    wipeCanvas.id = 'pixel-wipe';
+    wipeCanvas.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(wipeCanvas);
+    const wipeCtx = wipeCanvas.getContext('2d');
+    let wipeCell = 0, wipeCols = 0, wipeRows = 0, wipeW = 0, wipeH = 0, wipeDpr = 1;
+    let wipeCells = [];
+
+    function hashCell(c, r) {
+      let n = Math.imul(c + 1, 374761393) ^ Math.imul(r + 1, 668265263);
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
     }
-    function beginBackgroundMorph() {
-      if (introPhase !== 'loading') return;
-      introPhase = 'morph';
-      morphStart = performance.now();
+
+    function layoutPixelWipe() {
+      wipeW = window.innerWidth;
+      wipeH = window.innerHeight;
+      wipeDpr = Math.min(window.devicePixelRatio || 1, 2);
+      wipeCanvas.width = Math.max(1, Math.round(wipeW * wipeDpr));
+      wipeCanvas.height = Math.max(1, Math.round(wipeH * wipeDpr));
+      wipeCell = Math.min(72, Math.max(22, Math.round(Math.min(wipeW, wipeH) / 19)));
+      wipeCols = Math.ceil(wipeW / wipeCell);
+      wipeRows = Math.ceil(wipeH / wipeCell);
+      wipeCells = [];
+      for (let r = 0; r < wipeRows; r++) {
+        for (let c = 0; c < wipeCols; c++) {
+          // 0 = bottom-right corner, 1 = top-left corner
+          const cx = (c + 0.5) / wipeCols;
+          const cy = (r + 0.5) / wipeRows;
+          const diag = ((1 - cx) + (1 - cy)) / 2;
+          const jitter = (hashCell(c, r) - 0.5) * 0.16;
+          wipeCells.push({
+            x: c * wipeCell,
+            y: r * wipeCell,
+            key: Math.max(0, Math.min(1, diag + jitter))
+          });
+        }
+      }
     }
+
+    function drawPixelCover(p) {
+      wipeCtx.setTransform(wipeDpr, 0, 0, wipeDpr, 0, 0);
+      wipeCtx.clearRect(0, 0, wipeW, wipeH);
+      wipeCtx.fillStyle = '#000000';
+      const grow = 0.22;
+      for (let i = 0; i < wipeCells.length; i++) {
+        const cell = wipeCells[i];
+        const local = (p - cell.key * (1 - grow)) / grow;
+        if (local <= 0) continue;
+        const e = local >= 1 ? 1 : 1 - Math.pow(1 - local, 3);
+        const s = wipeCell * (0.15 + 0.85 * e);
+        const pad = local >= 1 ? 0.6 : 0;
+        wipeCtx.fillRect(cell.x + (wipeCell - s) / 2 - pad / 2, cell.y + (wipeCell - s) / 2 - pad / 2, s + pad, s + pad);
+      }
+      if (p >= 1) wipeCtx.fillRect(0, 0, wipeW, wipeH);
+    }
+
+    function drawPixelClear(p) {
+      wipeCtx.setTransform(wipeDpr, 0, 0, wipeDpr, 0, 0);
+      wipeCtx.clearRect(0, 0, wipeW, wipeH);
+      wipeCtx.fillStyle = '#000000';
+      const vanish = 0.24;
+      for (let i = 0; i < wipeCells.length; i++) {
+        const cell = wipeCells[i];
+        const local = (p - cell.key * (1 - vanish)) / vanish;
+        if (local >= 1) continue;
+        const e = local <= 0 ? 0 : local * local * (3 - 2 * local);
+        const s = wipeCell * (1 - e);
+        if (s <= 0.4) continue;
+        wipeCtx.fillRect(cell.x + (wipeCell - s) / 2, cell.y + (wipeCell - s) / 2, s, s);
+      }
+    }
+
     function revealMainScene() {
-      introPhase = 'ready';
+      if (introReady) return;
       introReady = true;
+      // The screen is solid black right now: swap the shared shader to the blue main palette underneath
       bgUniforms.uWarm.value = 0;
       consoleRoot.visible = true;
+      if (typeof window.__loaderHide === 'function') {
+        window.__loaderHide();
+      } else {
+        const loaderEl = document.getElementById('loader');
+        if (loaderEl) loaderEl.style.display = 'none';
+      }
       document.documentElement.classList.remove('is-loading');
     }
+
+    function startPixelWipe(onCovered) {
+      layoutPixelWipe();
+      wipeCanvas.style.display = 'block';
+      const startedAt = performance.now();
+      let covered = false;
+      let holdUntil = 0;
+      let clearedAt = 0;
+      function step(now) {
+        if (!covered) {
+          const p = Math.min(1, Math.max(0, (now - startedAt) / PIXEL_COVER_MS));
+          drawPixelCover(p);
+          if (p >= 1) {
+            covered = true;
+            holdUntil = now + PIXEL_HOLD_MS;
+            if (onCovered) onCovered();
+          }
+        } else if (now >= holdUntil) {
+          if (!clearedAt) clearedAt = now;
+          const p = Math.min(1, Math.max(0, (now - clearedAt) / PIXEL_CLEAR_MS));
+          drawPixelClear(p);
+          if (p >= 1) {
+            wipeCanvas.style.display = 'none';
+            introPhase = 'ready';
+            return;
+          }
+        }
+        requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
     function finishLoadingElements() {
       if (introPhase !== 'loading') return;
-      if (typeof window.__loaderFadeOut === 'function') {
-        window.__loaderFadeOut(LOADER_FADE_MS, beginBackgroundMorph);
-      } else {
-        beginBackgroundMorph();
-      }
+      introPhase = 'wipe';
+      startPixelWipe(revealMainScene);
     }
     if (typeof window.__loaderOnFinish === 'function') window.__loaderOnFinish(finishLoadingElements);
     else finishLoadingElements();
@@ -4105,13 +4192,6 @@
       const t = clock.getElapsedTime();
 
       bgUniforms.uTime.value = t;
-
-      // Intro: the single background morphs orange → blue after the loading elements have faded away
-      if (introPhase === 'morph') {
-        const p = Math.min(1, Math.max(0, (performance.now() - morphStart) / BG_MORPH_MS));
-        bgUniforms.uWarm.value = 1 - easeInOutCubic(p);
-        if (p >= 1) revealMainScene();
-      }
 
       // Smooth damped rotation + subtle floating bob (base height depends on desktop / touch framing)
       const floatY = Math.sin(t * 1.35) * 0.035;
