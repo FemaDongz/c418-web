@@ -210,9 +210,10 @@
   </script>
 </head>
 <body>
-  <!-- Loading Screen: transparent overlay with pixel-art SD cards entering from the LEFT EDGE of the screen + big 000% → 100% counter
-       (no "LOADING" word, no portal). Elements fade in only once the browser/WebGL scene is ready. Nothing fades out:
-       a one-pass magnet-tile dither wave sweeps bottom-right → top-left, dissolving the frozen loading page directly into the blue main page. -->
+  <!-- Loading Screen: transparent overlay with pixel-art SD cards ejected through a molten pixel rift on the LEFT EDGE
+       of the screen + big 000% → 100% counter (no "LOADING" word, no circular portal). Elements fade in only once the
+       browser/WebGL scene is ready. Nothing fades out: a one-pass magnet-tile dither wave sweeps bottom-right → top-left,
+       dissolving the frozen loading page directly into the blue main page. -->
   <div id="loader" aria-hidden="true">
     <div class="loader-shade" id="loader-shade"></div>
     <canvas id="loader-canvas"></canvas>
@@ -290,7 +291,7 @@
 <script type="module">
   import * as THREE from 'three';
 
-  // ===== Loading Screen 3D: pixel-art SD cards entering from the left edge of the screen =====
+  // ===== Loading Screen 3D: pixel-art SD cards ejected through a left-edge molten pixel rift =====
   async function initLoaderCards() {
     const loaderEl = document.getElementById('loader');
     const canvas = document.getElementById('loader-canvas');
@@ -326,6 +327,7 @@
       return;
     }
     renderer.setClearColor(0x000000, 0);
+    renderer.autoClear = false;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
 
@@ -753,7 +755,7 @@
       });
     }
 
-    // --- Stream: 5 cards enter one by one from the LEFT EDGE of the screen (no portal, no orb, no glow),
+    // --- Stream: 5 cards are ejected one by one through the vertical pixel rift on the LEFT screen edge,
     //     follow ONE shared curve (spaced 1.7s apart, verified non-intersecting) and sweep across to the right. ---
     const STREAM_PERIOD = 9.0;
     const STREAM_GAP = 1.7;
@@ -788,7 +790,7 @@
       }));
       halo.visible = false;
       scene.add(halo);
-      cards.push({ def: def, root: root, halo: halo });
+      cards.push({ def: def, root: root, halo: halo, firedCycle: -1 });
     }
 
     // --- Floating pixel dust in the void ---
@@ -821,7 +823,125 @@
     });
     const dustGroup = new THREE.Points(dustGeo, dustMat);
     dustGroup.frustumCulled = false;
+    dustGroup.visible = false; // ambient dust specks read as stray orange pixels on the tile field — keep the page clean
     scene.add(dustGroup);
+
+    // --- Left-edge molten pixel rift: a compact vertical tear in the orange tile wall that the SD cards are
+    //     ejected through. Chunky 6px blocks, dark opening + white-hot rim, ordered-dither corona clipped to
+    //     the lens shape (pointed tips) so it can never leave stray pixels across the screen.
+    //     It is a vertical tear on the screen edge — NOT a circle, orb or ring. ---
+    const riftScene = new THREE.Scene();
+    const riftCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const riftUniforms = {
+      uTime: { value: 0 },
+      uRes: { value: new THREE.Vector2(1, 1) },
+      uSurge: { value: 0 }
+    };
+    const riftMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      uniforms: riftUniforms,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision highp float;
+        uniform float uTime;
+        uniform vec2 uRes;
+        uniform float uSurge;
+        varying vec2 vUv;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float bayer2(vec2 a) {
+          a = floor(a);
+          return fract(a.x / 2.0 + a.y * a.y * 0.75);
+        }
+        float bayer4(vec2 a) {
+          return bayer2(0.5 * a) * 0.25 + bayer2(a);
+        }
+
+        void main() {
+          // Chunky pixel rift: a compact vertical tear (pointed tips, widest at the card line) with a dark
+          // opening, white-hot rim and an ordered-dither corona that is strictly clipped to the tear.
+          const float BLK = 6.0;                               // CSS px block → crisp C418 pixels
+          vec2 id = floor(vUv * uRes / BLK);
+          vec2 buv = (id + 0.5) * BLK / uRes;
+          float aspect = uRes.x / max(uRes.y, 1.0);
+          float ax = buv.x * aspect;                           // x in viewport-height units
+
+          float cy = 0.54;                                     // aligns with the card stream spawn line
+          float halfH = 0.100 + 0.008 * uSurge;
+          float dy = (buv.y - cy) / halfH;
+          float lens = max(0.0, 1.0 - dy * dy);
+          float mask = smoothstep(0.0, 0.30, lens);            // zero at the tips → never reads as a bar
+          float wprof = pow(lens, 0.55);
+
+          // dark opening of the tear + its hot pixel outline
+          float cx = 0.0130 + 0.0016 * sin(buv.y * 90.0 + uTime * 1.6);
+          float openW = 0.0030 + 0.0052 * wprof + 0.0012 * uSurge;
+          float dx = abs(ax - cx);
+          float inside = 1.0 - smoothstep(openW - 0.0015, openW + 0.0015, dx);
+          float ed = dx - openW;                               // < 0 inside the tear, > 0 outside
+          float outside = smoothstep(-0.0015, 0.0015, ed);
+
+          float rim = exp(-abs(ed + 0.0010) * 190.0) * mask;
+          float inner = exp(-max(-ed, 0.0) * 90.0) * inside * mask;
+          float fil = exp(-pow(dx / max(openW * 0.42, 0.0001), 2.0)) * mask;
+          fil *= 0.55 + 0.45 * sin(buv.y * 140.0 - uTime * 13.0);
+
+          // ordered-dither corona: only outside the slit and only inside the lens mask.
+          // The explicit coverage cutoff is essential: step(bay, 0.0) would otherwise light every
+          // Bayer-zero cell across the whole screen as a grid of stray 6px dots.
+          float bay = bayer4(id);
+          float win = 1.0 - smoothstep(0.050, 0.095, max(ed, 0.0)); // hard window around the tear
+          float covCor = clamp(exp(-max(ed, 0.0) * 30.0) * outside * mask * win, 0.0, 1.0);
+          float covHaze = clamp(exp(-max(ed, 0.0) * 11.0) * outside * mask * win * 0.30, 0.0, 1.0);
+          float dcor = step(bay, covCor) * step(0.004, covCor);
+          float dhaze = step(bay, covHaze) * step(0.004, covHaze);
+
+          // breathing flame + spark blocks confined to the tear
+          float breathe = 0.84 + 0.16 * sin(buv.y * 30.0 - uTime * 3.2);
+          float flick = 0.90 + 0.10 * sin(buv.y * 120.0 + uTime * 9.0);
+          float sp = step(0.992, hash21(id + vec2(floor(uTime * 9.0), 11.0))) * inside * mask;
+
+          // surge band racing outward when a card is ejected
+          float wave = exp(-abs(ed - (1.0 - uSurge) * 0.030) * 120.0) * uSurge * mask;
+
+          vec3 cVoid   = vec3(0.030, 0.004, 0.000);
+          vec3 cDeep   = vec3(0.360, 0.030, 0.002);
+          vec3 cOrange = vec3(1.000, 0.330, 0.020);
+          vec3 cAmber  = vec3(1.000, 0.680, 0.120);
+          vec3 cCream  = vec3(1.000, 0.960, 0.820);
+
+          float heat = clamp(1.0 - max(ed, 0.0) / 0.055, 0.0, 1.0);
+          vec3 cCor = mix(cOrange, cAmber, pow(heat, 2.0));
+          cCor = mix(cCor, cCream, pow(heat, 6.0) * 0.85);
+
+          vec3 col = mix(cVoid, cDeep, clamp(inner * 1.2, 0.0, 1.0));
+          col = mix(col, cCream, clamp(rim * 1.1 + fil * 0.9 + sp, 0.0, 1.0));
+          col = mix(col, cCor, dcor * 0.95);
+          col = mix(col, cOrange * 0.85, dhaze * 0.45);
+          col = mix(col, cCream, wave * 0.8);
+
+          float alpha = max(inside * mask * 0.94, rim * 0.95);
+          alpha = max(alpha, max(dcor * 0.95, dhaze * 0.50));
+          alpha = max(alpha, sp * 0.90);
+          alpha = max(alpha, wave * 0.60);
+          alpha *= breathe * flick;
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), clamp(alpha, 0.0, 1.0));
+        }
+      `
+    });
+    riftScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), riftMat));
 
     let vw = 0, vh = 0, aspect = 1;
     function updateDust() {
@@ -843,10 +963,64 @@
       aspect = Math.max(0.3, vw / Math.max(1, vh));
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
+      riftUniforms.uRes.value.set(vw, vh);
       updateDust();
     }
     window.addEventListener('resize', layout);
     layout();
+
+    // --- Pixel embers spat out of the rift (3D points, so they pass behind/in front of the cards) ---
+    const EMBER_N = small ? 22 : 40;
+    const emberPos = new Float32Array(EMBER_N * 3);
+    const emberCol = new Float32Array(EMBER_N * 3);
+    const emberGeo = new THREE.BufferGeometry();
+    emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+    emberGeo.setAttribute('color', new THREE.BufferAttribute(emberCol, 3));
+    const emberMat = new THREE.PointsMaterial({
+      map: dustTex, size: 0.07, sizeAttenuation: true, transparent: true, opacity: 0.9,
+      vertexColors: true, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    const emberGroup = new THREE.Points(emberGeo, emberMat);
+    emberGroup.frustumCulled = false;
+    scene.add(emberGroup);
+    const EMBER_COLS = [
+      [1.0, 0.42, 0.10], [1.0, 0.62, 0.16], [1.0, 0.86, 0.55], [1.0, 0.30, 0.04]
+    ];
+    const embers = [];
+    function respawnEmber(e, burst) {
+      const depth = 5.8 + Math.random() * 7.8;
+      const fitH = depth * TAN_HALF;
+      const fitW = fitH * aspect;
+      e.z = CAM_Z - depth;
+      e.x = -fitW + (burst ? Math.random() * 0.05 : Math.random() * fitW * 0.30);
+      e.y = 0.08 * fitH + (Math.random() - 0.5) * (burst ? 0.22 : 0.12) * fitH;
+      e.vx = (burst ? 3.2 : 1.6) + Math.random() * (burst ? 3.0 : 1.9);
+      e.vy = (Math.random() - 0.5) * (burst ? 0.7 : 0.35);
+      e.life = (burst ? 0.40 : 0.35) + Math.random() * (burst ? 0.45 : 0.45);
+    }
+    for (let i = 0; i < EMBER_N; i++) {
+      const e = { x: 0, y: 0, z: 0, vx: 0, vy: 0, life: 0 };
+      respawnEmber(e, false);
+      e.life = 0.1 + Math.random() * 1.4;
+      embers.push(e);
+      const c = EMBER_COLS[(Math.random() * EMBER_COLS.length) | 0];
+      emberCol[i * 3] = c[0]; emberCol[i * 3 + 1] = c[1]; emberCol[i * 3 + 2] = c[2];
+    }
+    function burstEmbers(count) {
+      for (let i = 0; i < count; i++) respawnEmber(embers[(Math.random() * EMBER_N) | 0], true);
+    }
+    function updateEmbers(dt) {
+      const arr = emberGeo.attributes.position.array;
+      for (let i = 0; i < EMBER_N; i++) {
+        const e = embers[i];
+        e.life -= dt;
+        if (e.life <= 0) respawnEmber(e, false);
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        arr[i * 3] = e.x; arr[i * 3 + 1] = e.y; arr[i * 3 + 2] = e.z;
+      }
+      emberGeo.attributes.position.needsUpdate = true;
+    }
 
     // --- Stream animation + browser-ready fade-in ---
     const fxState = window.__loaderFxState || (window.__loaderFxState = { active: true, level: 0, pulse: 0 });
@@ -894,11 +1068,16 @@
     const _p = { x: 0, y: 0, z: 0, s: 1 };
     const _rot = { x: 0, y: 0, z: 0 };
 
+    let lastNow = performance.now();
+    let riftSurge = 0;
     function updateScene(now) {
       const t = (now - t0) / 1000;
+      const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      lastNow = now;
       const tl = live ? Math.max(0, (now - liveAt) / 1000) : 0;
       const baseScale = streamBaseScale();
       let pulse = 0.10 + 0.05 * Math.sin(t * 2.4);
+      let surgeTarget = 0;
       for (let i = 0; i < cards.length; i++) {
         const c = cards[i];
         const def = c.def;
@@ -906,34 +1085,53 @@
         const has = age >= 0;
         const u = has ? (age % STREAM_PERIOD) / STREAM_PERIOD : -1;
         const visible = has && u >= 0.03 && u <= 0.985;
+        // One surge + ember burst each time a card squeezes out of the rift
+        if (has) {
+          const cycle = Math.floor(age / STREAM_PERIOD);
+          if (u >= 0.028 && c.firedCycle !== cycle) {
+            c.firedCycle = cycle;
+            riftSurge = 1;
+            burstEmbers(14);
+          }
+        }
         c.root.visible = visible;
         c.halo.visible = visible;
         if (visible) {
           pathAt(u, _p);
+          // Squeeze-through-the-slit twist: cards leave the rift edge-on, then settle into their flight pose
+          const spawn = 1 - smooth(clamp01((u - 0.03) / 0.17));
+          const sc = def.scale * baseScale * _p.s;
           c.root.position.set(_p.x, _p.y, _p.z);
-          c.root.scale.setScalar(def.scale * baseScale * _p.s);
+          c.root.scale.set(sc * (1 - 0.20 * spawn), sc * (1 + 0.10 * spawn), sc);
           cardRotation(def, u, t, _rot);
+          _rot.y -= 1.05 * spawn;
+          _rot.z += 0.16 * spawn;
           c.root.rotation.set(_rot.x, _rot.y, _rot.z);
 
-          // Soft halo stays behind the card itself (no portal / no separate glow on the page)
+          // Soft halo stays behind the card; the rift itself provides the glow at the left edge
           pulse += 0.35 * Math.exp(-u * 5.0);
+          surgeTarget = Math.max(surgeTarget, Math.exp(-u * 7.0));
           c.halo.position.set(_p.x, _p.y, _p.z - 0.45);
-          const hs = def.scale * baseScale * _p.s;
+          const hs = sc;
           c.halo.scale.set(3.0 * hs, 2.3 * hs, 1);
-          c.halo.material.opacity = 0.15;
+          c.halo.material.opacity = 0.13 + 0.12 * spawn;
         }
       }
-      dustGroup.position.x = Math.sin(t * 0.17) * 0.22;
-      dustGroup.position.y = Math.cos(t * 0.14) * 0.16;
-      dustMat.opacity = 0.26 + 0.07 * Math.sin(t * 0.8);
+      riftSurge = Math.max(surgeTarget, riftSurge - dt * 2.3);
+      riftUniforms.uSurge.value = riftSurge;
+      riftUniforms.uTime.value = t;
+      updateEmbers(dt);
       fxState.active = true;
-      fxState.pulse = Math.min(1.6, pulse);
+      fxState.pulse = Math.min(1.6, pulse + riftSurge * 0.8);
       fxState.level = live ? smooth(clamp01((now - liveAt) / 900)) : 0;
     }
 
     function renderNow(now) {
       updateScene(now);
+      renderer.clear();
       renderer.render(scene, camera);
+      renderer.clearDepth();
+      renderer.render(riftScene, riftCam);
     }
 
     function frame(now) {
@@ -1203,32 +1401,17 @@
             vec2 mWarp = (mOut * (mWave * 0.86 + mWave2 * 0.14) + mSide * mWave2 * 0.08) * (mHaze * mEnergy * 4.5);
             vec2 pxW = px + mWarp;
 
-            // --- Loading fx: magnet tile waves + ordered-dither dissolve (uFx = 1 while loading, no portal / no orb) ---
-            float lfx = clamp(uFx, 0.0, 1.0);
-            float R = min(uResolution.x, uResolution.y);
-            vec2 uv = px / uResolution;
-            float bandA = 0.5 + 0.5 * sin(uv.x * 4.6 + uv.y * 2.1 - uTime * 1.35);
-            bandA = pow(bandA, 4.0);
-            float bandB = 0.5 + 0.5 * sin(uv.x * 7.8 - uv.y * 3.4 + uTime * 1.05 + 1.7);
-            bandB = pow(bandB, 6.0);
-            float pull = bandA * 0.9 + bandB * 0.55;
+            // --- Loading fx: magnet tile waves + ordered-dither dissolve (uFx = 1 while loading;
+            //     the visible rift itself lives in the loader card layer, this is only the tile-field reaction) ---
+            // Loading keeps the tile field calm and uniform: no grid warp, no edge glow, no dither wave.
             vec2 pxT = pxW;
-            if (lfx > 0.001) {
-              // travelling magnetic bands pull the tiles toward the LEFT screen edge (where cards enter)
-              // with a soft sideways swirl + a slow wave ripple rolling in from the left
-              vec2 mw = vec2(
-                -pull * R * 0.070,
-                sin(uv.x * 6.5 - uTime * 1.6 + uv.y * 3.2) * R * 0.016 * (0.35 + 0.65 * bandA)
-              );
-              float edgeWave = sin((uv.x * 2.6 - uTime * 0.85) * 6.2831853);
-              mw.x += edgeWave * R * 0.010 * (0.35 + 0.65 * (1.0 - smoothstep(0.0, 0.85, uv.x)));
-              pxT += mw * lfx * (0.9 + 0.18 * clamp(uFxPulse, 0.0, 1.6));
-            }
 
-            // Small, tightly packed rounded-square tiles on a dark base, bent by the cursor wave + magnet bands
+            // Tightly packed rounded-square tiles on a warm base, bent by the cursor wave.
+            // Loading uses near-touching tiles (continuous orange surface); the blue page keeps its airier grid.
+            float warmMix = clamp(uWarm, 0.0, 1.0);
             const float cell = 12.5;
-            const float halfTile = 5.35;
-            const float tileR = 2.4;
+            float halfTile = mix(5.35, 5.90, warmMix);
+            float tileR = mix(2.4, 1.05, warmMix);
             vec2 cellId = floor(pxT / cell);
             vec2 cellCenter = (cellId + 0.5) * cell;
             vec2 gpx = pxT - cellCenter;
@@ -1241,33 +1424,9 @@
             vec3 tileCol = gradAt(tileUv);
 
             float w = clamp(uWarm, 0.0, 1.0);
-            vec3 baseCol = mix(vec3(0.007, 0.009, 0.016), vec3(0.012, 0.005, 0.003), w);
+            vec3 baseCol = mix(vec3(0.007, 0.009, 0.016), vec3(0.028, 0.010, 0.004), w);
             vec3 col = mix(baseCol, tileCol, tile);
 
-            if (lfx > 0.001) {
-              // chunky half-tile pixel blocks → 4×4 Bayer ordered dithering riding the magnet waves
-              const float blk = 6.25;
-              vec2 bid = floor(px / blk);
-              float bay = bayer4(bid);
-              vec2 quv = ((bid + 0.5) * blk) / uResolution;
-              float qa = 0.5 + 0.5 * sin(quv.x * 4.6 + quv.y * 2.1 - uTime * 1.35);
-              qa = pow(qa, 4.0);
-              float qb = 0.5 + 0.5 * sin(quv.x * 7.8 - quv.y * 3.4 + uTime * 1.05 + 1.7);
-              qb = pow(qb, 6.0);
-              float edge = 1.0 - smoothstep(0.0, 0.20, quv.x);
-              float dith = qa * 0.62 + qb * 0.30 + edge * 0.22;
-              dith += 0.08 * sin(quv.y * 9.0 + quv.x * 3.0 - uTime * 1.7);
-              float eaten = step(bay, clamp(dith - 0.20, 0.0, 1.0) * 0.95);
-              // blue/cyan pixel energy with orange-white sparks (the blue page peeking through the orange tiles)
-              float energy = 0.5 + 0.5 * sin(quv.x * 9.0 - quv.y * 5.0 - uTime * 4.2);
-              vec3 eCol = mix(vec3(0.030, 0.090, 0.300), vec3(0.200, 0.560, 1.000), energy);
-              eCol += vec3(1.000, 0.560, 0.160) * 0.55 * qb;
-              eCol += vec3(0.800, 0.930, 1.000) * clamp(uFxPulse, 0.0, 1.6) * 0.26 * qa;
-              col = mix(col, eCol, eaten * lfx);
-              // tiles caught by the magnetic crest get a warm edge lift; dark gaps pick up a faint blue shimmer
-              col += vec3(0.95, 0.46, 0.12) * pull * 0.12 * lfx * tile;
-              col += vec3(0.30, 0.58, 1.0) * bandA * 0.08 * lfx * (1.0 - tile);
-            }
             gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
           }
         `
